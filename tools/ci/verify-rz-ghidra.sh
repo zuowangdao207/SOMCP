@@ -11,10 +11,10 @@
 # 这一步，一个缺了反编译后端的 APK 可以一路绿灯发出去。
 set -euo pipefail
 
-for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+for abi in arm64-v8a; do
   test -f "app/src/main/jniLibs/$abi/libcore_ghidra.so" || {
     echo "::error::missing app/src/main/jniLibs/$abi/libcore_ghidra.so after build-rz-ghidra-android.sh"
     exit 1
   }
 done
-echo "libcore_ghidra.so present for all four ABIs."
+echo "libcore_ghidra.so present for arm64-v8a."

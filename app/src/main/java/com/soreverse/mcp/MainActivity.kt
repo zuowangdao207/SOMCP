@@ -41,7 +41,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -248,11 +247,8 @@ private fun SoReverseApp() {
     var disclaimerAccepted by remember { mutableStateOf(settings.disclaimerAccepted) }
     var backProgress by remember { mutableStateOf(0f) }
     val t = textFor(language, context)
-    val dark = when (themeMode) {
-        "dark" -> true
-        "light" -> false
-        else -> isSystemInDarkTheme()
-    }
+    // 工作台固定使用浅色配色，不再跟随系统深色；themeMode 仅保留接口兼容。
+    val dark = false
     val accent = AppPalette.accent(accentColor, dark)
     val colors = if (dark) {
         appDarkColors(

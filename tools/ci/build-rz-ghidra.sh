@@ -19,11 +19,11 @@ done
 
 if [ "$SKIP_EXISTING" = "1" ]; then
   missing=0
-  for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+  for abi in arm64-v8a; do
     test -f "app/src/main/jniLibs/$abi/libcore_ghidra.so" || missing=1
   done
   if [ "$missing" = "0" ]; then
-    echo "[rz-ghidra] all four ABIs already present (cache hit); skipping"
+    echo "[rz-ghidra] arm64-v8a already present (cache hit); skipping"
     exit 0
   fi
 fi

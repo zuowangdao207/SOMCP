@@ -31,7 +31,7 @@ for arg in "$@"; do
   esac
 done
 
-ALL_ABIS=(arm64-v8a armeabi-v7a x86 x86_64)
+ALL_ABIS=(arm64-v8a)
 
 # unicorn (QEMU, __uint128_t) 只编 64 位 ABI；32 位 ABI 只有 capstone/keystone，
 # Unidbg 在那里降级。
@@ -56,7 +56,7 @@ for abi in "${ALL_ABIS[@]}"; do
   bash build-unidbg-native.sh --abi "$abi"
 done
 
-for abi in arm64-v8a x86_64; do
+for abi in arm64-v8a; do
   for lib in capstone keystone unicorn; do
     test -f "app/src/main/jniLibs/$abi/lib$lib.so" || {
       echo "::error::missing app/src/main/jniLibs/$abi/lib$lib.so after build-unidbg-native.sh"
@@ -64,12 +64,4 @@ for abi in arm64-v8a x86_64; do
     }
   done
 done
-for abi in armeabi-v7a x86; do
-  for lib in capstone keystone; do
-    test -f "app/src/main/jniLibs/$abi/lib$lib.so" || {
-      echo "::error::missing app/src/main/jniLibs/$abi/lib$lib.so after build-unidbg-native.sh"
-      exit 1
-    }
-  done
-done
-echo "Unidbg native libs present for required ABIs."
+echo "Unidbg native libs present for arm64-v8a."

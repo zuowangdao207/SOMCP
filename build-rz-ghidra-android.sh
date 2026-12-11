@@ -75,8 +75,8 @@ if [ -f "$PF_PARSER" ]; then
 fi
 
 # Cross-template per ABI (exist in repo; tokens rewritten for Linux below).
-ABIS=(arm64-v8a armeabi-v7a x86 x86_64)
-TPL=(rizin-cross-aarch64.ini rizin-cross-armv7a.ini rizin-cross-i686.ini rizin-cross-x86_64.ini)
+ABIS=(arm64-v8a)
+TPL=(rizin-cross-aarch64.ini)
 
 for i in "${!ABIS[@]}"; do
     abi="${ABIS[$i]}"

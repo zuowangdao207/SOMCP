@@ -86,8 +86,8 @@ android {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
-            isUniversalApk = true
+            include("arm64-v8a")
+            isUniversalApk = false
         }
     }
 
@@ -299,7 +299,7 @@ abstract class UnidbgNativeBuildTask : DefaultTask() {
     }
 }
 
-val unidbgAbis = listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+val unidbgAbis = listOf("arm64-v8a")
 val unidbgNativeLibs = listOf("capstone", "keystone", "unicorn")
 val nativeBuildOnWindows = System.getProperty("os.name").lowercase().contains("windows")
 val unidbgNativeScript = rootProject.file(

@@ -44,8 +44,8 @@ LIEF_SRC="third_party/lief-src"
 RIZIN_BUILD_ROOT="rizin-build"
 LIEF_BUILD_ROOT="third_party/lief-build"
 
-APIS=(arm64-v8a armeabi-v7a x86 x86_64)
-CROSS_TEMPLATES=(rizin-cross-aarch64.ini rizin-cross-armv7a.ini rizin-cross-i686.ini rizin-cross-x86_64.ini)
+APIS=(arm64-v8a)
+CROSS_TEMPLATES=(rizin-cross-aarch64.ini)
 
 if [ ! -d "$RIZIN_SRC/librz/include" ]; then
     echo "[build-native] ERROR: Rizin source not found at '$RIZIN_SRC' (missing librz/include). Rizin ships with this project as an independent checkout (no rizinorg/rizin upstream remote); restore it from a backup or the project's own release channel." >&2
