@@ -54,6 +54,6 @@ class ToolCatalogRegistry(handlers: List<ToolHandler>) {
     fun categoryOf(name: String): String? = byName[name]?.meta?.category
 
     private companion object {
-        val GATEWAY_CATEGORIES = setOf("lowlevel", "agent")
+        val GATEWAY_CATEGORIES = setOf("lowlevel", "agent", "unpack")
     }
 }
