@@ -3360,7 +3360,7 @@ object ToolCatalog {
         patchCaveFinder, patchLengthGuard, patchApplyVerify,
         apkSigVerify, apkCertInfo, apkZipAnomaly, apkAbiCoverage,
         evidenceManifest,
-        UnpackTools.handlers()
+        *UnpackTools.handlers().toTypedArray()
     )
 
     internal val registry = ToolCatalogRegistry(ALL)

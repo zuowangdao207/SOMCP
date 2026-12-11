@@ -66,6 +66,7 @@ import com.soreverse.mcp.dexforge.DexRunner
 import com.soreverse.mcp.dexforge.DexText
 import com.soreverse.mcp.dexforge.DexTarget
 import com.soreverse.mcp.dexforge.EngineType
+import com.soreverse.mcp.dexforge.FreezeGuard
 import com.soreverse.mcp.dexforge.PackerDetector
 import com.soreverse.mcp.dexforge.RootShell
 import com.soreverse.mcp.dexforge.UnpackApp
