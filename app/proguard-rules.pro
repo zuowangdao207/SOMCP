@@ -2,6 +2,12 @@
     *;
 }
 
+# DEXFORGE unpack kernel: static packer DB / script registry and root shell surface
+# are read from both the Compose console and the MCP tool handlers; keep members.
+-keep class com.soreverse.mcp.dexforge.** {
+    *;
+}
+
 -keep class com.lambdapioneer.argon2kt.** {
     *;
 }

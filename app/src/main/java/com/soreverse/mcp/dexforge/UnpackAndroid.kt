@@ -105,6 +105,10 @@ class UnpackPrefs(context: Context) {
         get() = sp.getBoolean("keep_temp", false)
         set(v) { sp.edit().putBoolean("keep_temp", v).apply() }
 
+    var autoExport: Boolean
+        get() = sp.getBoolean("auto_export", true)
+        set(v) { sp.edit().putBoolean("auto_export", v).apply() }
+
     var outDir: String
         get() = sp.getString("out_dir", "") ?: ""
         set(v) { sp.edit().putString("out_dir", v).apply() }
@@ -126,6 +130,22 @@ class UnpackPrefs(context: Context) {
         it.keepTemp = keepTemp
         it.outDir = outDir
         it.fridaScript = fridaScript
-        it.autoExport = outDir.isNotBlank()
+        it.autoExport = autoExport
+    }
+
+    /** Restore every tunable to the built-in defaults (keeps last target/app selection). */
+    fun reset() {
+        sp.edit()
+            .putString("engine", "auto")
+            .putBoolean("strong_mode", true)
+            .putInt("wait_seconds", 12)
+            .putInt("capture_rounds", 3)
+            .putInt("capture_gap_ms", 800)
+            .putInt("max_scan_mb", 512)
+            .putBoolean("keep_temp", false)
+            .putBoolean("auto_export", true)
+            .putString("out_dir", "")
+            .putString("frida_script", "")
+            .apply()
     }
 }

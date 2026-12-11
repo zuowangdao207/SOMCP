@@ -17,7 +17,7 @@ package com.soreverse.mcp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
-internal enum class MainTab { Service, Unpack, Settings }
+internal enum class MainTab { Service, Unpack, Engines, Vendors, Scripts, Logs, Settings }
 internal enum class SetupTarget { KeepAlive }
 internal enum class SettingsDest {
     Root,

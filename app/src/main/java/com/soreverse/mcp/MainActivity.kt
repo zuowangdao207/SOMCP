@@ -54,9 +54,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -352,7 +359,8 @@ private fun SoReverseApp() {
                 )
                 Scaffold(
                     containerColor = Color.Transparent,
-                    contentWindowInsets = WindowInsets(0, 0, 0, 0)
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    bottomBar = { FloatingDock(tab, t) { tab = it } }
                 ) { padding ->
                     Box(
                         Modifier
@@ -401,6 +409,14 @@ private fun SoReverseApp() {
                                 )
 
                                 MainTab.Unpack -> UnpackTab(t = t, onBack = { tab = MainTab.Service })
+
+                                MainTab.Engines -> UnpackEnginesTab(t = t, onNavigate = { tab = it })
+
+                                MainTab.Vendors -> UnpackVendorsTab(t = t, onNavigate = { tab = it })
+
+                                MainTab.Scripts -> UnpackScriptsTab(t = t, onNavigate = { tab = it })
+
+                                MainTab.Logs -> UnpackLogsTab(t = t)
 
                                 MainTab.Settings -> SettingsHub(
                                     modifier = Modifier,
@@ -508,11 +524,17 @@ private fun SoReverseApp() {
 
 @Composable
 private fun FloatingDock(tab: MainTab, t: UiText, onTab: (MainTab) -> Unit) {
+    val zh = t.zh
     val items = listOf(
-        Triple(MainTab.Service, Icons.Default.Home, if (t.zh) "控制" else "Console"),
+        Triple(MainTab.Service, Icons.Default.Home, if (zh) "控制" else "Console"),
+        Triple(MainTab.Unpack, Icons.Default.BugReport, if (zh) "脱壳" else "Unpack"),
+        Triple(MainTab.Engines, Icons.Default.Memory, if (zh) "引擎" else "Engines"),
+        Triple(MainTab.Vendors, Icons.Default.Business, if (zh) "壳库" else "Packers"),
+        Triple(MainTab.Scripts, Icons.Default.Description, if (zh) "脚本" else "Scripts"),
+        Triple(MainTab.Logs, Icons.Default.List, if (zh) "日志" else "Logs"),
         Triple(MainTab.Settings, Icons.Default.Settings, t.settings)
     )
-    // 液态玻璃悬浮条：半透明 + 描边 + 阴影 + 圆角矩形
+    // 液态玻璃悬浮条：半透明 + 描边 + 阴影 + 圆角矩形；条目过多时横向滑动
     Box(
         Modifier
             .fillMaxWidth()
@@ -523,6 +545,7 @@ private fun FloatingDock(tab: MainTab, t: UiText, onTab: (MainTab) -> Unit) {
         Row(
             Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .clip(RoundedCornerShape(24.dp))
                 .background(Glass.cardStrong)
                 .border(1.dp, Glass.strokeStrong, RoundedCornerShape(24.dp))
@@ -535,11 +558,10 @@ private fun FloatingDock(tab: MainTab, t: UiText, onTab: (MainTab) -> Unit) {
                 val accent = MaterialTheme.colorScheme.primary
                 Row(
                     Modifier
-                        .weight(1f)
                         .clip(RoundedCornerShape(18.dp))
                         .background(if (selected) accent else Color.Transparent)
                         .clickable { onTab(value) }
-                        .padding(vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
