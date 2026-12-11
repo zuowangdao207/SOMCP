@@ -41,7 +41,14 @@ object ToolCatalogPresentation {
                 ),
         "session" to (if (zh) "编辑会话：打开、历史管理、审计" else "Edit session: open, history, audit"),
         "build" to (if (zh) "构建：输出补丁后的 SO 文件" else "Build: export patched SO file"),
-        "system" to (if (zh) "系统控制：APK MCP 桥" else "System: APK MCP bridge"),
+        "unpack" to
+            (if (zh) "脱壳：加固识别、内存/深度/VDEX/APK 脱壳、壳 SO 转储、任务管理"
+             else "Unpack: packer fingerprint, memory/deep/VDEX/APK dumping, packer SO dump, job control"),
+        "system" to
+            (
+                if (zh) "系统控制：服务与工具状态、应用日志、运行配置"
+                else "System: service and tool status, app logs, runtime config"
+                ),
         "meta" to
             (if (zh) "元信息：帮助、工具列表、统计、批量、分页" else "Meta: help, tool list, stats, batch, pagination")
     )

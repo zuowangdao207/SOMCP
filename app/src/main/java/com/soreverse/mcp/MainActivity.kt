@@ -396,8 +396,11 @@ private fun SoReverseApp() {
                                     onOpenSettings = {
                                         tab = MainTab.Settings
                                         settingsDest = SettingsDest.Root
-                                    }
+                                    },
+                                    onOpenUnpack = { tab = MainTab.Unpack }
                                 )
+
+                                MainTab.Unpack -> UnpackTab(t = t, onBack = { tab = MainTab.Service })
 
                                 MainTab.Settings -> SettingsHub(
                                     modifier = Modifier,

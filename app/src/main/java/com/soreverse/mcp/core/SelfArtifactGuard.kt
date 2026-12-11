@@ -34,8 +34,6 @@ object SelfArtifactGuard {
     fun quarantine(identifiers: List<String>) { /* no-op */ }
 
     /** 拒绝提示（保留以实现兼容，实际不会被调用）。 */
-    fun forbidden(value: String, message: String): JSONObject = JSONObject()
-        .put("error", "SELF_ANALYSIS_FORBIDDEN")
-        .put("message", message)
-        .put("path", value)
+    fun forbidden(value: String, message: String): JSONObject =
+        err("SELF_ANALYSIS_FORBIDDEN", message, "path", value)
 }

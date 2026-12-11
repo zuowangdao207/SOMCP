@@ -952,8 +952,6 @@ class McpHttpServer(private val context: Context, private val port: Int, private
                     "The tool threw before returning a result envelope (tool-side defect). Re-check the arguments documented by its schema."
                 )
             }
-        } else if (false) {
-            JSONObject().put("error", "APK MCP bridge removed")
         } else {
             JSONObject().put(
                 "ok",
@@ -1048,8 +1046,6 @@ class McpHttpServer(private val context: Context, private val port: Int, private
             }
         return JSONObject().put("ok", true).put("dir", root.absolutePath).put("files", files)
     }
-
-    private fun bridgedCall(name: String, args: JSONObject): JSONObject = JSONObject().put("error", "APK MCP bridge removed")
 
     private fun io.ktor.server.application.ApplicationCall.authorized(): Boolean {
         val settings = SettingsStore(context)

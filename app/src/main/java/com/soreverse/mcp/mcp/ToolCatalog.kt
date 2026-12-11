@@ -255,6 +255,7 @@ object ToolCatalog {
             objectSchema(
                 props {
                     "path" str "Local APK path or path relative to the selected work directory."
+                    "filePath" str "Alias for path, accepted for older clients."
                     "entryLimit" int "Maximum ZIP entries returned, 1..5000 (default 500)."
                 }
             )
@@ -2453,43 +2454,36 @@ object ToolCatalog {
     private val systemControl = object : ToolHandler {
         override val meta = ToolMeta(
             "system_control",
-            "系统控制（apk_mcp/status）",
-            "System control: APK MCP bridge status/probe/ping, overall system status.",
+            "系统控制（status）",
+            "System control: overall service and tool status.",
             "system",
             ToolClass.META
         ) {
             objectSchema(
                 props {
-                    "action".oneOf(
-                        "status | apk_status | apk_probe | apk_ping",
-                        "status",
-                        "apk_status",
-                        "apk_probe",
-                        "apk_ping"
-                    )
-                    "probe" bool "Force re-probe (apk_status/status)"
+                    "action".oneOf("status (default)", "status")
+                    "probe" bool "Force a fresh status probe (status)"
                 }
             )
         }
         override fun handle(ctx: ToolContext, args: JSONObject): JSONObject {
+            val action = args.str("action", "status")
             val hooked =
                 ctx as? HookedContext
-                    ?: return JSONObject().put("error", "System hooks not available")
-            return when (args.str("action", "status")) {
+                    ?: return err("HOOKS_UNAVAILABLE", "System hooks not available")
+            return when (action) {
                 "status" -> hooked.sysStatusHook(args.bool("probe", false))
 
-                "apk_status" -> hooked.apkStatusHook(args.bool("probe", false))
-
-                "apk_probe" -> hooked.apkProbeHook()
-
-                "apk_ping" -> hooked.apkPingHook()
-
-                else -> err(
-                    "UNKNOWN_ACTION",
-                    "Unknown action: ${args.str("action")}",
+                // The external APK MCP bridge was removed in this build; say so instead of
+                // answering ok:true with a snapshot that only carries `removed`.
+                "apk_status", "apk_probe", "apk_ping" -> err(
+                    "BRIDGE_REMOVED",
+                    "The external APK MCP bridge was removed in this build. Use apk_analyze for local APK inspection.",
                     "action",
-                    args.str("action")
+                    action
                 )
+
+                else -> err("UNKNOWN_ACTION", "Unknown action: $action", "action", action)
             }
         }
     }
@@ -2667,7 +2661,7 @@ object ToolCatalog {
         override fun handle(ctx: ToolContext, args: JSONObject): JSONObject {
             val hooked =
                 ctx as? HookedContext
-                    ?: return JSONObject().put("error", "Meta hooks not available")
+                    ?: return err("HOOKS_UNAVAILABLE", "Meta hooks not available")
             return when (args.str("action", "help")) {
                 "help" -> hooked.helpHook()
 
@@ -3365,7 +3359,8 @@ object ToolCatalog {
         netEndpointExtract, filePathRoots, envPropertyKeys,
         patchCaveFinder, patchLengthGuard, patchApplyVerify,
         apkSigVerify, apkCertInfo, apkZipAnomaly, apkAbiCoverage,
-        evidenceManifest
+        evidenceManifest,
+        UnpackTools.handlers()
     )
 
     internal val registry = ToolCatalogRegistry(ALL)

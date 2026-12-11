@@ -60,7 +60,7 @@ import com.soreverse.mcp.service.McpForegroundService
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun ServiceTab(t: UiText, settings: SettingsStore, onOpenKeepAlive: () -> Unit, onOpenSettings: () -> Unit) {
+internal fun ServiceTab(t: UiText, settings: SettingsStore, onOpenKeepAlive: () -> Unit, onOpenSettings: () -> Unit, onOpenUnpack: () -> Unit) {
     val context = LocalContext.current
     var port by remember { mutableStateOf(settings.port.toString()) }
     var running by remember { mutableStateOf(McpForegroundService.isRunning()) }
@@ -239,6 +239,13 @@ internal fun ServiceTab(t: UiText, settings: SettingsStore, onOpenKeepAlive: () 
                 ok = keepAliveReady,
                 hint = if (t.zh) "后台运行可能被系统中断 · 轻点设置" else "Background may be interrupted · tap to configure",
                 onClick = { setupPrompt = SetupTarget.KeepAlive }
+            )
+
+            SectionTitle(if (t.zh) "脱壳工作台" else "Unpack bench")
+            QuickLinkCard(
+                title = if (t.zh) "手动脱壳" else "Manual unpack",
+                subtitle = if (t.zh) "加固识别 · 内存/深度脱壳 · 与 MCP 共用任务队列" else "Packer detect · memory/deep dump · shares the MCP job queue",
+                onClick = onOpenUnpack
             )
 
             SectionTitle(if (t.zh) "连接地址" else "Connect")
