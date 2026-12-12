@@ -28,7 +28,7 @@ function readMaps() {
 function tryDex(p, remain, source) {
     try {
         if (remain < 112) return;
-        var head = Memory.readByteArray(p, 112);
+        var head = p.readByteArray(112);
         var b = new Uint8Array(head);
         if (b[0] !== 0x64 || b[1] !== 0x65 || b[2] !== 0x78 || b[3] !== 0x0a) return;
         var ver = (b[4] - 48) * 100 + (b[5] - 48) * 10 + (b[6] - 48);
@@ -46,7 +46,7 @@ function tryDex(p, remain, source) {
         sentKeys[key] = true;
         send({ type: 'dex', name: 'loader_' + p.toString(16) + '.dex', source: source,
                size: fileSize, classes: classDefs, version: ver },
-             Memory.readByteArray(p, fileSize));
+             p.readByteArray(fileSize));
         sentCount++;
         log('抓取 ' + fileSize + 'B / ' + classDefs + ' 类 ← ' + source);
     } catch (e) {}

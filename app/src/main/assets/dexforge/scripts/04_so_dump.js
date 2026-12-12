@@ -62,7 +62,7 @@ Java.perform(function () {
                 var off = r.off - g.min;
                 if (off < 0 || off + n > size) continue;
                 try {
-                    var seg = new Uint8Array(Memory.readByteArray(ptr(r.start), n));
+                    var seg = new Uint8Array(ptr(r.start).readByteArray(n));
                     out.set(seg, off);
                     got++;
                 } catch (e) {}

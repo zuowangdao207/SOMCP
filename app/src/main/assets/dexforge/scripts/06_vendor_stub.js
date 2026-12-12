@@ -44,7 +44,7 @@ function mapsText() {
 function grab(p, remain, src) {
     try {
         if (remain < 112) return;
-        var h = new Uint8Array(Memory.readByteArray(p, 112));
+        var h = new Uint8Array(p.readByteArray(112));
         if (h[0] !== 100 || h[1] !== 101 || h[2] !== 120 || h[3] !== 10) return;
         var ver = (h[4] - 48) * 100 + (h[5] - 48) * 10 + (h[6] - 48);
         if (ver < 35 || ver > 41) return;
@@ -57,7 +57,7 @@ function grab(p, remain, src) {
         if (sent[key] || count > 96) return;
         sent[key] = true;
         send({ type: 'dex', name: 'stub_' + p.toString(16) + '.dex', source: src,
-               size: size, classes: classes, version: ver }, Memory.readByteArray(p, size));
+               size: size, classes: classes, version: ver }, p.readByteArray(size));
         count++;
         log('DEX ' + size + 'B / ' + classes + ' 类 ← ' + src);
     } catch (e) {}

@@ -19,13 +19,14 @@
 // Memory/Process) against a target process.
 //
 // Availability model (mirrors the Unidbg backend):
-//   - `frida-server` / `frida-gadget` is NOT bundled in the APK. The user must
-//     install it on the device ("requires-extra-install"), reachable at the
-//     configured host:port (default 127.0.0.1:27042, the frida-server control
-//     port). When unreachable, every Frida op reports a structured
+//   - an aarch64 `frida-server` is bundled in the APK assets (version in
+//     assets/frida-server/version.txt); the user can also import their own
+//     binary to override it. The daemon must be reachable at the configured
+//     host:port (default 127.0.0.1:27042, the frida-server control port).
+//     When unreachable, every Frida op reports a structured
 //     FRIDA_UNAVAILABLE error instead of pretending the backend works.
 //
-// WIRE PROTOCOL (modern Frida, 16.x):
+// WIRE PROTOCOL (modern Frida, 17.x):
 //   Frida 16 replaced the old line-oriented D-Bus handshake with a WebSocket
 //   control channel. We speak that protocol here:
 //
@@ -40,7 +41,7 @@
 //     5. rpc.exports are invoked by posting `["frida:rpc", <id>, "call",
 //        "name", [args]]` messages; the reply arrives on the message sink.
 //
-//   This framing was validated end-to-end against a real frida-server 16.x
+//   This framing targets the frida-server 17.x HostSession17 interface
 //   (EnumerateProcesses -> Attach -> CreateScript -> LoadScript -> RPC call
 //   -> sink reply).
 package com.soreverse.mcp.engine
@@ -631,7 +632,7 @@ internal class FridaBridge(private val context: Context) {
             if (available(target)) {
                 "bundled-ok"
             } else {
-                "requires-extra-install: frida-server or frida-gadget is NOT bundled in this APK — ${unavailableReason(target)}"
+                "frida-server is bundled in the APK but the daemon is not reachable — ${unavailableReason(target)}"
             }
         )
         put("host", target.host)
@@ -1144,12 +1145,12 @@ internal class FridaBridge(private val context: Context) {
 
         function resolveExport(name) {
             name = '' + name;
-            try { return Module.getExportByName('$moduleName', name); } catch (e) {}
+            try { return Process.getModuleByName('$moduleName').getExportByName(name); } catch (e) {}
             // Fall back to scanning every loaded module for the export.
             const mods = Process.enumerateModules();
             for (const i = 0; i !== mods.length; i++) {
                 try {
-                    const found = Module.findExportByName(mods[i].name, name);
+                    const found = Process.getModuleByName(mods[i].name).findExportByName(name);
                     if (found) return found;
                 } catch (e) {}
             }
@@ -1206,7 +1207,7 @@ internal class FridaBridge(private val context: Context) {
             },
             readMemory(ptrStr, size) {
                 const p = ptr('' + ptrStr);
-                const bytes = Memory.readByteArray(p, size | 0);
+                const bytes = p.readByteArray(size | 0);
                 return { hex: bytes ? hexdump(p, { offset: 0, length: size, ansi: false }) : null };
             },
             writeMemory(ptrStr, hex) {
@@ -1220,7 +1221,7 @@ internal class FridaBridge(private val context: Context) {
                     for (let i = 0; i + 1 < clean.length; i += 2) {
                         bytes.push(parseInt(clean.substr(i, 2), 16));
                     }
-                    Memory.writeByteArray(p, bytes);
+                    p.writeByteArray(bytes);
                     return { written: bytes.length };
                 } catch (e) {
                     return { error: 'write-failed: ' + e };

@@ -5,7 +5,7 @@
 var targets = ['open', 'openat', 'fopen'];
 
 targets.forEach(function (name) {
-    var fn = Module.findExportByName(null, name);
+    var fn = Module.findGlobalExportByName(name);
     if (fn === null) {
         console.log('[trace-file-open] ' + name + ' not exported');
         return;

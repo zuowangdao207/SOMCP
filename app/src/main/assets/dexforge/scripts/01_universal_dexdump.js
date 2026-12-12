@@ -48,7 +48,7 @@ function isCandidate(perms, path, size) {
 function tryDex(ptrAddr, size, source) {
     try {
         if (size < 112 || size > 96 * 1024 * 1024) return false;
-        var head = Memory.readByteArray(ptrAddr, 112);
+        var head = ptrAddr.readByteArray(112);
         var b = new Uint8Array(head);
         if (!(b[0] === 0x64 && b[1] === 0x65 && b[2] === 0x78 && b[3] === 0x0a)) return false;
         var ver = (b[4] - 0x30) * 100 + (b[5] - 0x30) * 10 + (b[6] - 0x30);
@@ -69,7 +69,7 @@ function tryDex(ptrAddr, size, source) {
         sentKeys[key] = true;
         if (sentCount >= 96) return true;
 
-        var data = Memory.readByteArray(ptrAddr, fileSize);
+        var data = ptrAddr.readByteArray(fileSize);
         send({
             type: 'dex',
             name: 'dex_' + ptrAddr.toString(16) + '.dex',
