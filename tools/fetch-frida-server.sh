@@ -1,43 +1,46 @@
 #!/bin/sh
-# 下载官方 frida-server（Android arm64）到 app/src/main/assets/frida-server/。
+# 内置 frida-server 校验（不再联网下载）。
 #
-# 这个二进制有 82 MB，不进 git 仓库（见 .gitignore）。克隆后首次构建前跑一次：
-#   sh tools/fetch-frida-server.sh          # 默认 17.30.1
-#   sh tools/fetch-frida-server.sh 17.30.2  # 指定版本
+# 二进制随仓库自带：app/src/main/assets/frida-server/arm64（aarch64 ELF），
+# 版本记录在同目录 version.txt。本脚本只做存在性 / ELF 魔数 / 架构校验，
+# 供 CI 的 "Fetch bundled frida-server" 步骤调用；保留可选参数以兼容旧调用，
+# 传入的版本号仅用于比对提示，不会触发下载。
 #
-# 来源：https://github.com/frida/frida/releases
+#   sh tools/fetch-frida-server.sh           # 校验内置件
+#   sh tools/fetch-frida-server.sh 17.30.1   # 可选：期望版本，仅提示比对
 set -eu
 
-VERSION="${1:-17.30.1}"
+WANTED_VERSION="${1:-}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OUT_DIR="$ROOT/app/src/main/assets/frida-server"
-URL="https://github.com/frida/frida/releases/download/${VERSION}/frida-server-${VERSION}-android-arm64.xz"
+BIN="$ROOT/app/src/main/assets/frida-server/arm64"
+VER_FILE="$ROOT/app/src/main/assets/frida-server/version.txt"
 
-mkdir -p "$OUT_DIR"
-TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
-
-echo "downloading $URL"
-curl -L --fail --max-time 600 -o "$TMP/frida-server.xz" "$URL"
-xz -d "$TMP/frida-server.xz"
-
-# 只接受 aarch64 的 ELF，防止下错架构
-#
-# 注意 `od -An -tx1` 的第一行带**前导空格**（实测输出 " 7f 45 4c 46 ..."），
-# 原来写 `grep -q "^7f 45 4c 46"` 永远匹配不到，脚本会在校验处直接 exit 1 ——
-# CI 的 "Fetch bundled frida-server" 就是这么挂的。这里先把空白全部剥掉再比。
-if ! head -c 20 "$TMP/frida-server" | od -An -tx1 | tr -d ' \n' | grep -q '^7f454c46'; then
-    echo "error: not an ELF file" >&2
+if [ ! -s "$BIN" ]; then
+    echo "error: builtin frida-server missing: $BIN" >&2
+    echo "error: restore the bundled aarch64 ELF under app/src/main/assets/frida-server/" >&2
     exit 1
 fi
-# b7 00 = EM_AARCH64，防止拿到 x86_64 的包（它的 e_machine 是 3e 00）
-if ! head -c 20 "$TMP/frida-server" | od -An -tx1 | tr -d ' \n' | grep -q 'b700'; then
-    echo "error: not an aarch64 ELF (e_machine != 0xb7)" >&2
+if [ ! -s "$VER_FILE" ]; then
+    echo "error: builtin frida-server version.txt missing" >&2
     exit 1
 fi
 
-mv "$TMP/frida-server" "$OUT_DIR/arm64"
-chmod 644 "$OUT_DIR/arm64"
-printf '%s\n' "$VERSION" > "$OUT_DIR/version.txt"
-ls -lh "$OUT_DIR"
-echo "ok: frida-server $VERSION"
+# 只接受 aarch64 的 ELF，防止误提交 x86_64 / zip 等非目标件。
+# 注意 `od -An -tx1` 第一行带前导空格，先把空白全部剥掉再比。
+if ! head -c 20 "$BIN" | od -An -tx1 | tr -d ' \n' | grep -q '^7f454c46'; then
+    echo "error: builtin frida-server is not an ELF file" >&2
+    exit 1
+fi
+# b7 00 = EM_AARCH64（x86_64 的 e_machine 是 3e 00）
+if ! head -c 20 "$BIN" | od -An -tx1 | tr -d ' \n' | grep -q 'b700'; then
+    echo "error: builtin frida-server is not an aarch64 ELF (e_machine != 0xb7)" >&2
+    exit 1
+fi
+
+BUILTIN_VERSION="$(tr -d '[:space:]' < "$VER_FILE")"
+echo "builtin frida-server $BUILTIN_VERSION ($(ls -lh "$BIN" | awk '{print $5}'))"
+
+if [ -n "$WANTED_VERSION" ] && [ "$WANTED_VERSION" != "$BUILTIN_VERSION" ]; then
+    echo "warn: requested $WANTED_VERSION but builtin is $BUILTIN_VERSION; using builtin" >&2
+fi
+echo "ok: bundled frida-server verified (no download)"

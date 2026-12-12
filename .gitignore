@@ -84,5 +84,5 @@ AGENTS.md
 # as release assets, they are never committed)
 /dist/
 
-# 内置 frida-server 二进制（82MB），用 tools/fetch-frida-server.sh 拉取
-app/src/main/assets/frida-server/arm64
+# 内置 frida-server 二进制随仓库自带（aarch64 ELF，版本见 version.txt），
+# 构建期不再联网下载；tools/fetch-frida-server.sh 仅做本地校验。
