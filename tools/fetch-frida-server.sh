@@ -10,7 +10,8 @@
 #   sh tools/fetch-frida-server.sh 17.30.1   # 可选：期望版本，仅提示比对
 set -eu
 
-WANTED_VERSION="${1:-}"
+# 保留首个参数仅为兼容旧 CI 调用；内置版本以 version.txt 为准，不做下载、不比对。
+shift 2>/dev/null || true
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BIN="$ROOT/app/src/main/assets/frida-server/arm64"
 VER_FILE="$ROOT/app/src/main/assets/frida-server/version.txt"
@@ -39,8 +40,4 @@ fi
 
 BUILTIN_VERSION="$(tr -d '[:space:]' < "$VER_FILE")"
 echo "builtin frida-server $BUILTIN_VERSION ($(ls -lh "$BIN" | awk '{print $5}'))"
-
-if [ -n "$WANTED_VERSION" ] && [ "$WANTED_VERSION" != "$BUILTIN_VERSION" ]; then
-    echo "warn: requested $WANTED_VERSION but builtin is $BUILTIN_VERSION; using builtin" >&2
-fi
 echo "ok: bundled frida-server verified (no download)"
