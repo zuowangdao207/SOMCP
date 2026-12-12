@@ -1705,7 +1705,9 @@ Java_com_soreverse_mcp_nativecore_RizinNativeEngine_rzDecompile(
     // 喂给 Ghidra 前再压一次函数体：异常大的恢复对象（整 .text 级别）直接裁剪到
     // 16KB，避免 pdg 在越界区段解码非法指令踩空。
     if (RzAnalysisFunction* fcnCap = rz_analysis_get_function_at(core->analysis, va)) {
-        if (fcnCap->size > 0x4000) rz_analysis_function_resize(fcnCap, 0x4000);
+        if (rz_analysis_function_size_from_entry(fcnCap) > 0x4000) {
+            rz_analysis_function_resize(fcnCap, 0x4000);
+        }
     }
 
     RZ_NATIVE_LOG("decompile prep va=0x%llx next=0x%llx raw=%llu size=%llu resized=%d anchors=%zu neighbors=%d",
