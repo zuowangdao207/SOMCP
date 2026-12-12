@@ -1171,7 +1171,7 @@ private fun EngineRuntime.unidbgDebuggerPlan(op: String): JSONObject {
     val reason = if (backendAvailable) {
         "Backend native libraries are loaded; operations below act on a live Unidbg session opened via session_open."
     } else {
-        unidbg.unavailableReason().ifBlank { "Unidbg native backend is not loaded for this ABI." }
+        UnidbgEmulator.unavailableReason().ifBlank { "Unidbg native backend is not loaded for this ABI." }
     }
     return JSONObject()
         .put("op", op)
