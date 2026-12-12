@@ -1550,6 +1550,13 @@ Java_com_soreverse_mcp_nativecore_RizinNativeEngine_rzDecompile(
     if (nextBoundary == 0 && selfSize > 0) {
         nextBoundary = va + selfSize;
     }
+    // 无符号尺寸、无下一个锚点时，recovery 会把整段 .text 吞进 entry0（实测
+    // entry0 size 比 .text 还大）。这种情况下把推断区间硬性封顶到 16KB，
+    // 避免越界区段喂给 Ghidra 触发 SIGSEGV。
+    const ut64 MAX_FCN_RANGE = 0x4000;
+    if (nextBoundary > va && selfSize == 0 && nextBoundary - va > MAX_FCN_RANGE) {
+        nextBoundary = va + MAX_FCN_RANGE;
+    }
 
     if (nextBoundary > va && nextBoundary - va <= 0x20000) {
         std::vector<uint8_t> targetCode(static_cast<size_t>(nextBoundary - va));
@@ -1612,10 +1619,14 @@ Java_com_soreverse_mcp_nativecore_RizinNativeEngine_rzDecompile(
     }
 
     // Seed neighboring anchors as real analysis functions so recovery cannot own them.
+    // 窗口收紧到 2KB、最多种 24 个邻居：旧版 ±0x8000/±0x10000 会把远超函数体的
+    // 区域都收成邻居（anchorCount 133 / seededNeighbors 80），越界对象把 Ghidra 带崩。
+    const int MAX_SEEDED_NEIGHBORS = 24;
     int seededNeighbors = 0;
     for (ut64 a : anchors) {
         if (a == va) continue;
-        if (a + 0x8000 < va || a > va + 0x8000) continue;
+        if (seededNeighbors >= MAX_SEEDED_NEIGHBORS) break;
+        if (a + 0x800 < va || a > va + 0x800) continue;
         if (!rz_analysis_get_function_at(core->analysis, a)) {
             char nm[48];
             snprintf(nm, sizeof(nm), "anchor_0x%llx", static_cast<unsigned long long>(a));
@@ -1630,7 +1641,8 @@ Java_com_soreverse_mcp_nativecore_RizinNativeEngine_rzDecompile(
             preferredName = sp.name;
             continue;
         }
-        if (sp.addr + 0x10000 < va || sp.addr > va + 0x10000) continue;
+        if (seededNeighbors >= MAX_SEEDED_NEIGHBORS) break;
+        if (sp.addr + 0x1000 < va || sp.addr > va + 0x1000) continue;
         if (!rz_analysis_get_function_at(core->analysis, sp.addr)) {
             rz_analysis_create_function(
                 core->analysis,
@@ -1688,6 +1700,12 @@ Java_com_soreverse_mcp_nativecore_RizinNativeEngine_rzDecompile(
         if (recoverTo < va + selfSize) recoverTo = va + selfSize;
         analyzeTargetFunction(core, va, recoverTo, preferredName.empty() ? nullptr : preferredName.c_str());
         enforceFunctionBoundary(core, va, nextBoundary ? nextBoundary : (va + selfSize), &rawSize, &fcnSize, &fcnEnd, &fcnName, &resized);
+    }
+
+    // 喂给 Ghidra 前再压一次函数体：异常大的恢复对象（整 .text 级别）直接裁剪到
+    // 16KB，避免 pdg 在越界区段解码非法指令踩空。
+    if (RzAnalysisFunction* fcnCap = rz_analysis_get_function_at(core->analysis, va)) {
+        if (fcnCap->size > 0x4000) rz_analysis_function_resize(fcnCap, 0x4000);
     }
 
     RZ_NATIVE_LOG("decompile prep va=0x%llx next=0x%llx raw=%llu size=%llu resized=%d anchors=%zu neighbors=%d",

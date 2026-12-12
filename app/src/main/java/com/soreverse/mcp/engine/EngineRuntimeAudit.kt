@@ -142,6 +142,7 @@ internal fun EngineRuntime.patchCaveFinder(workspaceId: String, editSessionId: S
     val data = dataFor(workspaceId, editSessionId)
     val execLoads = elf.programHeaders.filter { it.type == 1L && it.flags and 0x1L != 0L }
     val relocTargets = elf.relocations.map { it.offset }.toSet()
+    val allCaves = ElfAudit.paddingCaves(data, elf, minSize.coerceIn(4, 65536), execOnly = false)
     val caves = ElfAudit.paddingCaves(data, elf, minSize.coerceIn(4, 65536), execOnly = true)
     val items = JSONArray()
     caves.take(500).forEach { cave ->
@@ -159,12 +160,15 @@ internal fun EngineRuntime.patchCaveFinder(workspaceId: String, editSessionId: S
     ok(
         auditBase(workspaceId, editSessionId)
             .put("minSize", minSize.coerceIn(4, 65536))
+            .put("paddingCaveCount", allCaves.size)
             .put("candidateCount", items.length())
             .put("candidates", items)
             .put(
                 "safety",
-                "safeForPatch requires: inside an executable PT_LOAD, no relocation targets the range, " +
-                    "and the entry point is not inside it. Only-read tool: writing still goes through edit_hex/edit_asm."
+                "candidateCount counts only executable-PT_LOAD caves (patchable padding); paddingCaveCount matches " +
+                    "code_padding_caves and includes data/non-executable gaps. safeForPatch requires: inside an " +
+                    "executable PT_LOAD, no relocation targets the range, and the entry point is not inside it. " +
+                    "Only-read tool: writing still goes through edit_hex/edit_asm."
             )
     )
 }
@@ -254,11 +258,27 @@ internal fun EngineRuntime.envPropertyKeys(workspaceId: String, editSessionId: S
 
 internal fun EngineRuntime.patchLengthGuard(args: JSONObject): JSONObject {
     val newHex = args.str("newHex").ifBlank { args.str("hex").ifBlank { args.str("bytes") } }
+    if (newHex.isBlank()) {
+        return err(
+            "INVALID_ARGUMENT",
+            "Provide the proposed patch bytes as `newHex` (aliases: hex, bytes).",
+            "newHex",
+            ""
+        )
+    }
     val patch = HexCodec.bytes(newHex)
         ?: return err("INVALID_HEX", "newHex must contain valid hex byte pairs", "newHex", newHex.take(64))
-    val byteLength = parseOffsetField(args.opt("byteLength")) ?: 0
+    val byteLength = parseOffsetField(args.opt("byteLength"))
+        ?: parseOffsetField(args.opt("newLength"))
+        ?: parseOffsetField(args.opt("length"))
+        ?: 0
     if (byteLength <= 0) {
-        return err("INVALID_ARGUMENT", "byteLength must be a positive instruction-slot size", "byteLength", byteLength)
+        return err(
+            "INVALID_ARGUMENT",
+            "Provide the target instruction-slot size as `byteLength` (alias: newLength) as a positive number.",
+            "byteLength",
+            byteLength
+        )
     }
     val architecture = args.str("architecture", "arm64").ifBlank { "arm64" }
     return ok(PatchAudit.lengthGuard(patch, byteLength, architecture, args.optBoolean("thumb", false)))

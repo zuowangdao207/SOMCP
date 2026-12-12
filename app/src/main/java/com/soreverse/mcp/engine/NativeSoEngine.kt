@@ -87,7 +87,12 @@ class NativeSoEngine(context: Context) {
     fun editUndo(workspaceId: String, editSessionId: String, count: Int = 1): JSONObject = runtime.editUndo(workspaceId, editSessionId, count)
     fun editRedo(workspaceId: String, editSessionId: String, count: Int = 1): JSONObject = runtime.editRedo(workspaceId, editSessionId, count)
     fun editReset(workspaceId: String, editSessionId: String): JSONObject = runtime.editReset(workspaceId, editSessionId)
-    fun readStats(workspaceId: String, editSessionId: String = "", pathHint: String = ""): JSONObject = runtime.readStats(workspaceId, editSessionId, pathHint)
+    fun readStats(
+        workspaceId: String,
+        editSessionId: String = "",
+        pathHint: String = "",
+        includeRizin: Boolean = true
+    ): JSONObject = runtime.readStats(workspaceId, editSessionId, pathHint, includeRizin)
     fun assembleRaw(workspaceId: String, editSessionId: String = "", asm: String, addr: Long = 0L, thumb: Boolean? = null, mode: String = "auto"): JSONObject =
         runtime.assembleRaw(workspaceId, editSessionId, asm, addr, thumb, mode)
     fun analysisReport(

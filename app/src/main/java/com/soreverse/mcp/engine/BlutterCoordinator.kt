@@ -379,8 +379,26 @@ internal class BlutterCoordinator(
         return (0 until array.length()).mapNotNull { array.optNonBlankText(it) }
     }
 
-    private fun status(jobId: String): JSONObject = store.get(jobId)?.let { ok(it) }
-        ?: err("JOB_NOT_FOUND", "Blutter job was not found", "jobId", jobId)
+    private fun status(jobId: String): JSONObject {
+        // 不传 jobId 时返回全局任务概览，而不是 JOB_NOT_FOUND。
+        if (jobId.isBlank()) {
+            val states = store.listStates()
+            val counts = JSONObject()
+            states.forEach {
+                val s = it.optString("status", "unknown")
+                counts.put(s, counts.optInt(s, 0) + 1)
+            }
+            return ok(
+                JSONObject()
+                    .put("global", true)
+                    .put("jobCount", states.size)
+                    .put("counts", counts)
+                    .put("jobs", JSONArray(states))
+            )
+        }
+        return store.get(jobId)?.let { ok(it) }
+            ?: err("JOB_NOT_FOUND", "Blutter job was not found", "jobId", jobId)
+    }
 
     private fun result(jobId: String, kind: String?, cursor: String?, limit: Int): JSONObject = runCatching {
         store.result(jobId, kind, cursor, limit)?.let { ok(it) }

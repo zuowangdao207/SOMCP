@@ -174,6 +174,14 @@ internal class EngineRuntime(internal val context: Context) {
                 message.ifBlank { "I/O operation failed while handling the request." }
             )
 
+            error is IllegalStateException && message.startsWith("Frida session") ->
+                err(
+                    "FRIDA_SESSION_NOT_FOUND",
+                    message,
+                    "sessionId",
+                    message.substringAfter("Frida session ", "").substringBefore(" ").trim()
+                )
+
             else -> err("ELF_CORRUPTED", message)
         }
     }

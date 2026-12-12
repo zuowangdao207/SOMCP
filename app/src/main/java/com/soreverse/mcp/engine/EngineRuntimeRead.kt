@@ -829,13 +829,25 @@ internal fun EngineRuntime.outline(workspaceId: String, editSessionId: String, l
                     size.toInt()
                 }
             )
-            // 【修复】这里原来塞了一个「覆盖整个函数、instructionCount=0」的假基本块。
-            // 它与 analyze_cfg 的真实结果直接矛盾（同一函数 cfg 报 8 块），既不是数据、
-            // 也不是明确的「不可用」，调用方会把它当真块读。outline 是快速结构视图，
-            // 拿不到真实块时就该明说，而不是编一个出来。
-            .put("basicBlocks", JSONArray())
-            .put("basicBlocksAvailable", false)
-            .put("basicBlocksHint", "Real blocks are unavailable on this path; call analyze_cfg with the same locator.")
+            // 内联同一函数的真实 CFG 块；CFG 失败/无块时如实标注，不再塞一个覆盖整个
+            // 函数的假基本块（旧假块与 analyze_cfg 的真实块数直接矛盾）。
+            .let { envelope ->
+                val cfg = runCatching { rzCfg(workspaceId, editSessionId, locator) }.getOrNull()
+                val cfgBlocks = cfg?.optJSONObject("result")
+                    ?.let { it.optJSONArray("basicBlocks") ?: it.optJSONArray("blocks") }
+                    ?: cfg?.optJSONArray("basicBlocks")
+                    ?: cfg?.optJSONArray("blocks")
+                    ?: JSONArray()
+                envelope
+                    .put("basicBlocks", cfgBlocks)
+                    .put("basicBlocksAvailable", cfgBlocks.length() > 0)
+                    .put(
+                        "basicBlocksHint",
+                        if (cfgBlocks.length() > 0) "Blocks inlined from analyze_cfg."
+                        else "No basic blocks recovered; call analyze_cfg with the same locator."
+                    )
+                envelope
+            }
             .put("calledFunctions", JSONArray())
             .put("callers", JSONArray())
             .put("stringReferences", JSONArray())
@@ -1047,7 +1059,12 @@ internal fun EngineRuntime.search(
     page("hits", hits, limit, cursor).put("workspaceId", resolvedWorkspaceId)
 }
 
-internal fun EngineRuntime.readStats(workspaceId: String, editSessionId: String = "", pathHint: String = ""): JSONObject = guarded {
+internal fun EngineRuntime.readStats(
+    workspaceId: String,
+    editSessionId: String = "",
+    pathHint: String = "",
+    includeRizin: Boolean = true
+): JSONObject = guarded {
     val resolvedId = resolveWorkspaceId(workspaceId, pathHint)
     val data = if (editSessionId.isNotBlank()) {
         touchWorkspace(resolvedId)?.edits?.get(editSessionId)?.data
@@ -1074,7 +1091,9 @@ internal fun EngineRuntime.readStats(workspaceId: String, editSessionId: String 
             !it.imported &&
             it.value > 0
     }
-    val analyzedFunctions = rizinFunctions(data, elf).size
+    // 轻量路径（meta_info suggest 等）不跑 Rizin 例程恢复，避免冷启秒级分析把
+    // 本来应走缓存概览的建议接口拖挂；函数计数退化为 ELF FUNC 符号数。
+    val analyzedFunctions = if (includeRizin) rizinFunctions(data, elf).size else symbolFunctions
     val pltStubs = elf.relocations.count { it.section.contains("plt", true) }
     val strings = elf.strings.size
     val relocations = elf.relocations.size

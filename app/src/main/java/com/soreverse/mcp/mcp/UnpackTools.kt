@@ -150,13 +150,27 @@ object UnpackTools {
             } catch (e: IllegalStateException) {
                 return err("SERVER_BUSY", e.message ?: "another unpack job is running")
             }
+            val nextActions = JSONArray().put("Call unpack_status with this jobId to follow progress.")
+            // engine=apk 只做静态提取，加固包只能拿到壳 DEX；检测出加固时显式提示换
+            // auto/deep 走内存捕获，避免用户误以为产出的 4 类壳 DEX 就是明文。
+            val detection = runCatching {
+                PackerDetector.detect(envOf(ctx), pkg, apk)
+            }.getOrNull()
+            if (type.name.equals("apk", ignoreCase = true) &&
+                detection != null && detection.confidence >= 50
+            ) {
+                nextActions.put(
+                    "Static APK extraction returns only the shell DEX on a hardened package; " +
+                        "for the real DEX re-run unpack_run with engine=auto or engine=deep."
+                )
+            }
             return ok(
                 JSONObject()
                     .put("jobId", job.id)
                     .put("package", job.pkg)
                     .put("engine", type.name.lowercase())
                     .put("state", job.state)
-                    .put("nextActions", JSONArray(listOf("Call unpack_status with this jobId to follow progress.")))
+                    .put("nextActions", nextActions)
             )
         }
     }

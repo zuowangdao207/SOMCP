@@ -4,6 +4,7 @@ import com.soreverse.mcp.core.HexCodec
 import com.soreverse.mcp.core.SettingsStore
 import com.soreverse.mcp.core.err
 import com.soreverse.mcp.core.ok
+import com.soreverse.mcp.core.optNonBlankText
 import com.soreverse.mcp.core.optText
 import com.soreverse.mcp.nativecore.NativeEngine
 import org.json.JSONArray
@@ -545,9 +546,16 @@ internal fun EngineRuntime.editSymbol(workspaceId: String, editSessionId: String
             for (i in 0 until edits.length()) {
                 val edit = edits.getJSONObject(i)
                 if (edit.optString("op", "rename") == "rename") {
-                    val newName = edit.optString("newName", name)
+                    // 旧符号名优先取 edits[] 内的 oldName / name / from，顶层
+                    // locator 只作兜底；旧实现只读 locator，把 edits[].from 丢了，
+                    // 报 "Symbol \"\" does not appear…"。
+                    val editFrom = edit.optNonBlankText("oldName")
+                        ?: edit.optNonBlankText("name")
+                        ?: edit.optNonBlankText("from")
+                    val source = editFrom ?: name
+                    val newName = edit.optNonBlankText("newName") ?: source
                     if (newName.length >
-                        name.length
+                        source.length
                     ) {
                         return@withSession err(
                             "SYMTAB_OVERFLOW",
@@ -563,10 +571,10 @@ internal fun EngineRuntime.editSymbol(workspaceId: String, editSessionId: String
                     // stored verbatim can be renamed, imported/undefined names
                     // and synthesized `fcn.0x...` labels cannot.
                     val candidates = LinkedHashSet<String>()
-                    if (name.isNotBlank()) candidates += name
+                    if (source.isNotBlank()) candidates += source
                     val normalized = LocatorParser.normalizeSymbol(locator)
                     if (normalized.isNotBlank()) candidates += normalized
-                    var resolvedName = name
+                    var resolvedName = source
                     var pos = -1
                     for (candidate in candidates) {
                         val at = indexOf(nextData, candidate.toByteArray())
@@ -579,7 +587,7 @@ internal fun EngineRuntime.editSymbol(workspaceId: String, editSessionId: String
                     if (pos < 0) {
                         return@withSession err(
                             "SYMBOL_NOT_FOUND",
-                            "Symbol \"$name\" does not appear as a literal in this SO's " +
+                            "Symbol \"$source\" does not appear as a literal in this SO's " +
                                 "string tables (.dynstr/.strtab); searched " +
                                 candidates.joinToString(", ") { "\"$it\"" } +
                                 ". Rename patches the raw name bytes, so only symbols " +

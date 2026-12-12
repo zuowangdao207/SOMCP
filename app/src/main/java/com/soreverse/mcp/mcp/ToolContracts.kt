@@ -152,10 +152,15 @@ object SchemaBuilder {
                     strProp("New symbol name (for rename: must be <= original length).")
                 )
                 .put(
+                    "oldName",
+                    strProp("Existing symbol to rename (rename op). Aliases: name, from.")
+                )
+                .put("from", strProp("Alias for oldName (rename op)."))
+                .put(
                     "addr",
                     strProp("Hex virtual address for the new exported function (add op only).")
                 )
-                .put("name", strProp("Symbol name to remove (remove op only)."))
+                .put("name", strProp("Symbol to remove (remove op), or existing symbol (rename op, alias for oldName)."))
         )
         .put("required", JSONArray().put("op"))
 

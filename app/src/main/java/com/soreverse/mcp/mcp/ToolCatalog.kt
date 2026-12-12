@@ -1648,17 +1648,21 @@ object ToolCatalog {
             "analyze" -> {
                 val workspaceId = a.str("workspaceId")
                 val editSessionId = a.str("editSessionId")
-                val params = a.optJSONObject("analyze") ?: JSONObject().apply {
-                    a.optNonBlankText("backend")
-                        ?.let { put("backend", it) }
-                    a.optNonBlankText("targetFunction")
-                        ?.let { put("targetFunction", it) }
-                    a.optJSONArray("args")?.let { put("args", it) }
-                    if (a.has("trace")) put("trace", a.optBoolean("trace"))
-                    if (a.has("dumpSize")) put("dumpSize", a.optInt("dumpSize"))
-                    a.optNonBlankText("dumpAddress")
-                        ?.let { put("dumpAddress", it) }
-                }
+                // 解析顺序：analyze(JSON 对象) → analyze(JSON 字符串) → args[0] → 扁平字段。
+                val params = a.optJSONObject("analyze")
+                    ?: a.optNonBlankText("analyze")?.let { runCatching { JSONObject(it) }.getOrNull() }
+                    ?: a.optJSONArray("args")?.optJSONObject(0)
+                    ?: JSONObject().apply {
+                        a.optNonBlankText("backend")
+                            ?.let { put("backend", it) }
+                        a.optNonBlankText("targetFunction")
+                            ?.let { put("targetFunction", it) }
+                        a.optJSONArray("args")?.let { put("args", it) }
+                        if (a.has("trace")) put("trace", a.optBoolean("trace"))
+                        if (a.has("dumpSize")) put("dumpSize", a.optInt("dumpSize"))
+                        a.optNonBlankText("dumpAddress")
+                            ?.let { put("dumpAddress", it) }
+                    }
                 e.dynamicDispatch(workspaceId, editSessionId, "analyze", "", JSONArray().put(params))
             }
 
@@ -1670,13 +1674,27 @@ object ToolCatalog {
                 a.optJSONArray("args") ?: JSONArray()
             )
 
-            else -> e.dynamicDispatch(
-                a.str("workspaceId"),
-                a.str("editSessionId"),
-                a.str("op", "status"),
-                a.str("method"),
-                a.optJSONArray("args") ?: JSONArray()
-            )
+            else -> {
+                // 客户端也可能直接把子操作写进 action（如 action=unidbg_session_open）；
+                // 此时 op 缺省，回退用 action 本身，而不是落到 roots/status。
+                val known = setOf(
+                    "status", "roots", "methods", "capabilities", "analyze",
+                    "unidbg_session_open", "unidbg_session_call", "unidbg_session_dump",
+                    "unidbg_session_registers", "unidbg_session_trace", "unidbg_session_close",
+                    "frida_status", "frida_sessions", "frida_open", "frida_close",
+                    "frida_hook", "frida_call", "frida_read", "frida_write", "frida_replace",
+                    "frida_modules", "frida_script", "frida_backtrace"
+                )
+                val actionRaw = a.str("action", "status")
+                val resolvedOp = a.str("op").ifBlank { if (actionRaw in known) actionRaw else "status" }
+                e.dynamicDispatch(
+                    a.str("workspaceId"),
+                    a.str("editSessionId"),
+                    resolvedOp,
+                    a.str("method"),
+                    a.optJSONArray("args") ?: JSONArray()
+                )
+            }
         }
     }
 
@@ -2350,8 +2368,9 @@ object ToolCatalog {
             objectSchema(
                 props {
                     "action".oneOf(
-                        "audit (default) | persist | list | load",
+                        "audit (default, alias: view) | persist | list | load",
                         "audit",
+                        "view",
                         "persist",
                         "list",
                         "load"
@@ -2367,7 +2386,7 @@ object ToolCatalog {
         override fun handle(ctx: ToolContext, args: JSONObject): JSONObject {
             val e = ctx.engine
             return when (args.str("action", "audit")) {
-                "audit" -> e.editAudit(args.str("workspaceId"), args.str("editSessionId"))
+                "audit", "view" -> e.editAudit(args.str("workspaceId"), args.str("editSessionId"))
 
                 "persist" -> e.persistAudit(args.str("workspaceId"), args.str("editSessionId"))
 
@@ -3127,8 +3146,8 @@ object ToolCatalog {
         ) {
             objectSchema(
                 props {
-                    "newHex" str "Hex bytes of the proposed patch"
-                    "byteLength" int "Target instruction-slot size in bytes"
+                    "newHex" str "Hex bytes of the proposed patch (aliases: hex, bytes)"
+                    "byteLength" int "Target instruction-slot size in bytes (alias: newLength)"
                     "architecture".oneOf("arm64 (default) | arm32 | x86_64 | x86", "arm64", "arm32", "x86_64", "x86")
                     "thumb" bool "ARM Thumb nop variant"
                 }

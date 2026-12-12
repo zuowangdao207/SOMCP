@@ -153,7 +153,10 @@ internal object ImportAttribution {
 
     /** dynsym index -> version index, from `.gnu.version` (SHT_GNU_versym). */
     private fun parseVersym(elf: ElfFile, data: ByteArray): IntArray? {
-        val sec = elf.sections.firstOrNull { it.type == SHT_GNU_VERSYM } ?: return null
+        // 类型号之外再按节名兜底： stripped / 重定位过的 SO 里 SHT_GNU_VERSYM
+        // 类型可能丢失，但 `.gnu.version` 名字通常还在。
+        val sec = elf.sections.firstOrNull { it.type == SHT_GNU_VERSYM || it.name == ".gnu.version" }
+            ?: return null
         if (sec.size < 2) return null
         val start = sec.offset.toInt()
         val count = (sec.size / 2).toInt()
@@ -172,8 +175,10 @@ internal object ImportAttribution {
         val imported = elf.dynSymbols.filter { it.imported }
         val versioned = runCatching { parseVerneed(elf, data) }.getOrNull()
         val versym = runCatching { parseVersym(elf, data) }.getOrNull()
+        // mode 必须同时要求 versym（.gnu.version）与 verneed 表都解出来；只有表、
+        // 没有平行版本号数组时无法按符号归因，不能谎报 gnu_version_r。
         val mode = when {
-            versioned != null && versioned.isNotEmpty() -> "gnu_version_r"
+            versym != null && versioned != null && versioned.isNotEmpty() -> "gnu_version_r"
             else -> "needed_heuristic"
         }
 
@@ -192,23 +197,27 @@ internal object ImportAttribution {
             // would NOT smart-cast `candidates` in the versioned branch and the
             // resulting Pair would degrade to Pair<List<String>?, String>.
             val resolved = candidates?.takeIf { it.isNotEmpty() }
-            val (libs, evidence) = if (resolved != null) {
-                resolved to "gnu_version_r"
+            if (resolved != null) {
+                val target = resolved.firstOrNull()
+                val record = JSONObject()
+                    .put("symbol", sym.name)
+                    .put("library", target ?: JSONObject.NULL)
+                    .put("evidence", "gnu_version_r")
+                    .put("versionIndex", versionIndex ?: JSONObject.NULL)
+                    .put("versionLibraries", JSONArray(resolved))
+                items.put(record)
+                if (target == null) unresolved.put(sym.name)
+                else libraries.getOrPut(target) { JSONArray() }.put(sym.name)
             } else {
-                needed to "needed_heuristic"
-            }
-            val target = libs.firstOrNull()
-            val record = JSONObject()
-                .put("symbol", sym.name)
-                .put("library", target ?: JSONObject.NULL)
-                .put("evidence", evidence)
-                .put("versionIndex", versionIndex ?: JSONObject.NULL)
-                .put("versionLibraries", JSONArray(libs))
-            items.put(record)
-            if (target == null) {
+                // 启发式只给 DT_NEEDED 候选集，不再把 needed[0] 当成唯一归属库。
+                val record = JSONObject()
+                    .put("symbol", sym.name)
+                    .put("library", JSONObject.NULL)
+                    .put("evidence", "needed_heuristic")
+                    .put("versionIndex", versionIndex ?: JSONObject.NULL)
+                    .put("versionLibraries", JSONArray(needed))
+                items.put(record)
                 unresolved.put(sym.name)
-            } else {
-                libraries.getOrPut(target) { JSONArray() }.put(sym.name)
             }
         }
 

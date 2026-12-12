@@ -57,6 +57,13 @@ internal class BlutterResultStore(context: Context) {
     @Synchronized
     fun get(jobId: String): JSONObject? = readState(jobId)
 
+    /** All persisted job states, newest-updated-first; used for the global
+     *  `status` snapshot when no jobId is supplied. */
+    @Synchronized
+    fun listStates(): List<JSONObject> = jobs.listFiles().orEmpty().mapNotNull { dir ->
+        readState(dir.name)
+    }.sortedByDescending { it.optLong("updatedAt", 0L) }
+
     /** Per-job working directory; the extracted libraries live in `input/` under it. */
     fun jobInput(jobId: String): File {
         requireValidJobId(jobId)

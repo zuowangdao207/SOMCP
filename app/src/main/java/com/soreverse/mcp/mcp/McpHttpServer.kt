@@ -82,18 +82,50 @@ class McpHttpServer(private val context: Context, private val port: Int, private
      */
     private val heavyLock = Any()
     private var heavyActive = 0
+    private var heavySinceMs = 0L
+    private var heavyHolder = ""
 
-    private fun acquireHeavy(): Boolean = synchronized(heavyLock) {
+    /** A held heavy permit older than this many seconds is treated as a wedged
+     *  native/JNI call: the server side never gets cancelled on client abort, so
+     *  without a watchdog the leaked permit pins every later analysis tool to
+     *  SERVER_BUSY until the process is force-stopped. */
+    private val heavyStallMs = 90_000L
+
+    private fun sweepStalledHeavyLocked() {
+        if (heavyActive > 0 && System.currentTimeMillis() - heavySinceMs > heavyStallMs) {
+            AppLog.w("Heavy permit held ${heavyHolder} for >${heavyStallMs}ms; reclaiming stale permit.")
+            heavyActive = 0
+            heavyHolder = ""
+            heavySinceMs = 0L
+        }
+    }
+
+    private fun acquireHeavy(holder: String): Boolean = synchronized(heavyLock) {
+        sweepStalledHeavyLocked()
         if (heavyActive >= heavyPermits) {
             false
         } else {
             heavyActive++
+            heavyHolder = holder
+            heavySinceMs = System.currentTimeMillis()
             true
         }
     }
 
     private fun releaseHeavy() = synchronized(heavyLock) {
         if (heavyActive > 0) heavyActive--
+        if (heavyActive == 0) {
+            heavyHolder = ""
+            heavySinceMs = 0L
+        }
+    }
+
+    /** cache_clear / forced reset: drop any leaked heavy permit so a wedged call
+     *  cannot keep the analysis surface locked after a cache wipe. */
+    private fun resetHeavy() = synchronized(heavyLock) {
+        heavyActive = 0
+        heavyHolder = ""
+        heavySinceMs = 0L
     }
 
     /**
@@ -702,7 +734,7 @@ class McpHttpServer(private val context: Context, private val port: Int, private
             )
         }
         val heavy = name in ToolCatalog.heavyNames && !isHeavyGateExempt(name, args)
-        if (heavy && !acquireHeavy()) {
+        if (heavy && !acquireHeavy(name)) {
             val busy =
                 err("SERVER_BUSY", "Another analysis task is running. Retry the same call shortly.")
             busy.getJSONObject("error").put("retrySameArguments", true).put("retryAfterMillis", 750)
@@ -716,6 +748,9 @@ class McpHttpServer(private val context: Context, private val port: Int, private
             callToolPayload(name, args)
         } finally {
             if (heavy) releaseHeavy()
+            // cache_clear must also release any leaked analysis permit; otherwise a
+            // wedged native call keeps the whole analysis surface SERVER_BUSY after wipe.
+            if (name == "cache_clear") resetHeavy()
         }
     }
 
@@ -1696,7 +1731,7 @@ class McpHttpServer(private val context: Context, private val port: Int, private
                 JSONObject().put("nextActions", base).put("workflow", "triage")
             )
         }
-        val stats = native.readStats(workspaceId, args.str("editSessionId"))
+        val stats = native.readStats(workspaceId, args.str("editSessionId"), includeRizin = false)
         val next = JSONArray()
         for (i in 0 until base.length()) next.put(base.get(i))
         val counts = stats.optJSONObject("counts") ?: JSONObject()
@@ -1737,6 +1772,7 @@ class McpHttpServer(private val context: Context, private val port: Int, private
                         "UNSUPPORTED_OPERATION", "ELF_PARSE_FAILED", "ELF_CORRUPTED", "DUMP_ERROR",
                         "EMULATION_DISABLED", "EMULATION_ERROR", "EMULATOR_UNAVAILABLE", "NATIVE_UNAVAILABLE",
                         "RIZIN_UNAVAILABLE", "RIZIN_CFG_FAILED", "RIZIN_SEARCH_FAILED", "RIZIN_COMMAND_FAILED", "LIEF_UNAVAILABLE", "PATCH_FAILED",
+                    "FRIDA_SESSION_NOT_FOUND",
                         "SYMBOL_NOT_FOUND", "TOOL_EXECUTION_FAILED", "MEMORY_MAP_ERROR", "MEMORY_WRITE_ERROR", "MEMORY_PROTECT_ERROR",
                         "MEMORY_UNMAP_ERROR", "SERVER_BUSY", "RATE_LIMITED", "TOOL_DISABLED"
                     )
@@ -1764,6 +1800,12 @@ class McpHttpServer(private val context: Context, private val port: Int, private
         val q = query.trim().lowercase()
         val hasQuery = q.isNotEmpty()
         val settings = SettingsStore(context)
+        // meta_info(tools) 返回全量目录；visible=false 表示该工具被 lean/disabled 策略
+        // 从 tools/list 隐藏，但 tools/call 仍可直接调用，便于客户端发现隐藏能力。
+        val visibleNames = mutableSetOf<String>()
+        tools().let { arr ->
+            for (i in 0 until arr.length()) visibleNames.add(arr.optJSONObject(i)?.optString("name") ?: "")
+        }
         val grouped = JSONObject()
         var matched = 0
         ToolCatalog.ALL.forEach { e ->
@@ -1776,7 +1818,13 @@ class McpHttpServer(private val context: Context, private val port: Int, private
             if (!grouped.has(e.meta.category)) grouped.put(e.meta.category, JSONArray())
             grouped.getJSONArray(
                 e.meta.category
-            ).put(JSONObject().put("name", e.meta.name).put("description", desc))
+            ).put(
+                JSONObject()
+                    .put("name", e.meta.name)
+                    .put("description", desc)
+                    .put("visible", e.meta.name in visibleNames)
+                    .put("hiddenButCallable", e.meta.name !in visibleNames)
+            )
             matched++
         }
         // 【魔改】APK 桥接已移除
@@ -1786,15 +1834,12 @@ class McpHttpServer(private val context: Context, private val port: Int, private
             .put("totalCount", ToolCatalog.ALL.size)
             .put("filtered", category.isNotBlank() || hasQuery)
             .put("matchedCount", matched)
-        if (hasQuery) {
-            res.put(
-                "query",
-                query
-            ).put(
-                "hint",
+        res.put(
+            "hint",
+            "visible=false 表示该工具被 lean/disabled 策略从 tools/list 隐藏，但仍可通过 tools/call 直接调用；" +
                 "Use meta_info (action=describe) to fetch full schema for any matched tool."
-            )
-        }
+        )
+        if (hasQuery) res.put("query", query)
         return ok(res)
     }
 
