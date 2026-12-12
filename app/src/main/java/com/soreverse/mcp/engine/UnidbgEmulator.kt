@@ -1360,6 +1360,40 @@ class UnidbgEmulator(private val context: Context) {
         )
     }
 
+    /**
+     * Remove a breakpoint by its registered `breakpointId`（形如 `bp-<addrhex>-<n>`）。
+     * schema 暴露 hookId/breakpointId，但旧实现只接受十六进制地址，按 id 删除会被
+     * 报 “必须是十六进制地址”。这里先按 id 命中本地映射，再从 id 里解析出地址调用后端。
+     */
+    fun sessionBreakpointRemoveById(live: LiveSession, hookId: String): JSONObject = runCatching {
+        synchronized(live.lock) {
+            val entry = live.breakpoints.entries.firstOrNull { it.key == hookId }
+                ?: return@runCatching JSONObject().put("ok", false).put(
+                    "error",
+                    JSONObject().put("code", "BREAKPOINT_NOT_FOUND").put("message", "No breakpoint with id '$hookId'")
+                )
+            val addrHex = entry.key.removePrefix("bp-").substringBefore('-')
+            val address = addrHex.toLongOrNull(16)
+                ?: return@runCatching JSONObject().put("ok", false).put(
+                    "error",
+                    JSONObject().put("code", "BREAKPOINT_NOT_FOUND").put("message", "Breakpoint id '$hookId' does not encode an address")
+                )
+            val debugger = debugger(live)
+            val removed = debugger.javaClass.methods.first {
+                it.name == "removeBreakPoint" && it.parameterCount == 1
+            }.invoke(debugger, address) as Boolean
+            live.breakpoints.remove(entry.key)
+            JSONObject().put("ok", true).put("persistent", true)
+                .put("removed", removed).put("breakpointId", hookId)
+                .put("address", "0x${address.toString(16)}")
+        }
+    }.getOrElse { e ->
+        JSONObject().put("ok", false).put(
+            "error",
+            JSONObject().put("code", "BREAKPOINT_ERROR").put("message", rootCause(e).message ?: e.javaClass.simpleName)
+        )
+    }
+
     fun sessionSingleStep(live: LiveSession, count: Int): JSONObject = runCatching {
         synchronized(live.lock) {
             val backend = live.backend ?: throw IllegalStateException("Backend unavailable")

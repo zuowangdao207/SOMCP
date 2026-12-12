@@ -930,15 +930,27 @@ object ToolCatalog {
                 // 但实现里只有 add / remove 两个分支，rename 会落进 else 被要求给
                 // edits[] —— 文档承诺的快捷方式根本不可用。这里按语义补上：
                 // locator = 旧符号，name = 新名字。
-                "rename" -> e.editSymbol(
-                    a.str("workspaceId"),
-                    a.str("editSessionId"),
-                    a.str("locator"),
-                    JSONArray().put(
-                        JSONObject().put("op", "rename").put("newName", a.str("name"))
-                    ),
-                    a.bool("dryRun")
-                )
+                "rename" -> {
+                    val oldName = a.str("locator").ifBlank { a.str("oldName") }
+                    val newName = a.optNonBlankText("newName") ?: a.optNonBlankText("name")
+                    if (oldName.isBlank() || newName.isNullOrBlank()) {
+                        return@EngineToolHandler err(
+                            "INVALID_ARGUMENT",
+                            "rename shortcut requires locator/oldName and newName (or top-level newName)",
+                            "locator",
+                            oldName
+                        )
+                    }
+                    e.editSymbol(
+                        a.str("workspaceId"),
+                        a.str("editSessionId"),
+                        oldName,
+                        JSONArray().put(
+                            JSONObject().put("op", "rename").put("oldName", oldName).put("newName", newName)
+                        ),
+                        a.bool("dryRun")
+                    )
+                }
 
                 else -> e.editSymbol(
                     a.str("workspaceId"),
@@ -1648,10 +1660,22 @@ object ToolCatalog {
             "analyze" -> {
                 val workspaceId = a.str("workspaceId")
                 val editSessionId = a.str("editSessionId")
-                // 解析顺序：analyze(JSON 对象) → analyze(JSON 字符串) → args[0] → 扁平字段。
+                // 解析顺序（兼容对象 / JSON 字符串 / 数组首元素 / 扁平字段四种入参形态）：
+                // analyze(JSON 对象) → analyze(JSON 字符串) → args[0] 对象 →
+                // args(JSON 字符串) → args(JSON 对象) → 顶层扁平字段。
+                fun parseJsonText(text: String?): JSONObject? =
+                    text?.takeIf { it.isNotBlank() }?.let {
+                        runCatching {
+                            val trimmed = it.trim()
+                            if (trimmed.startsWith("{")) JSONObject(trimmed)
+                            else null
+                        }.getOrNull()
+                    }
                 val params = a.optJSONObject("analyze")
-                    ?: a.optNonBlankText("analyze")?.let { runCatching { JSONObject(it) }.getOrNull() }
+                    ?: parseJsonText(a.optNonBlankText("analyze"))
                     ?: a.optJSONArray("args")?.optJSONObject(0)
+                    ?: parseJsonText(a.optNonBlankText("args"))
+                    ?: a.optJSONObject("args")
                     ?: JSONObject().apply {
                         a.optNonBlankText("backend")
                             ?.let { put("backend", it) }
@@ -1663,6 +1687,10 @@ object ToolCatalog {
                         a.optNonBlankText("dumpAddress")
                             ?.let { put("dumpAddress", it) }
                     }
+                // 顶层扁平字段兜底：即便 params 已从 args[0] 取出，顶层直接给的
+                // targetFunction / backend 也应覆盖缺省值。
+                a.optNonBlankText("targetFunction")?.let { if (!params.has("targetFunction")) params.put("targetFunction", it) }
+                a.optNonBlankText("backend")?.let { if (!params.has("backend")) params.put("backend", it) }
                 e.dynamicDispatch(workspaceId, editSessionId, "analyze", "", JSONArray().put(params))
             }
 

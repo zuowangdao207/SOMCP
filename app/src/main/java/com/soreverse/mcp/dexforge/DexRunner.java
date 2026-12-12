@@ -177,12 +177,14 @@ public final class DexRunner {
         r.cdex = sink.cdex;
         r.scannedBytes = sink.scanned;
 
+        // 计时必须在写报告之前落盘：旧实现先 writeReport 再赋 finished，
+        // report.txt 的 prettyDuration 读到 finished==0，所有任务 duration 都显示 0s。
+        r.finished = System.currentTimeMillis();
+
         stage(control, "report", 0, 1);
         writeReport(r, stamp);
         export(r, cfg, stamp);
         stage(control, "done", 1, 1);
-
-        r.finished = System.currentTimeMillis();
         log.raw("────────────────────────────────────");
         if (r.dexes.isEmpty()) {
             log.err("未提取到 DEX · 建议改用「深度内存扫描」或核对加固厂商");

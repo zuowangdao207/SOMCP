@@ -815,6 +815,28 @@ internal fun EngineRuntime.rzDecompile(workspaceId: String, editSessionId: Strin
             "payload" to payload
         )
     }
+    // 反编译器崩溃（SIGSEGV / null annotated code）时不要把崩溃包装成“成功伪代码”：
+    // 降级为纯汇编窗口，并明确标注 decompilerCrashed + disasm_fallback。
+    if (decompErr == "DECOMPILER_CRASHED") {
+        val fallback = JSONObject()
+            .put("decompiledVia", "disasm_fallback")
+            .put("decompilerCrashed", true)
+            .put("backend", "rizin-ghidra")
+            .put("addr", hex(va))
+            .put("name", name)
+            .put("reason", payload.optString("message").ifBlank { "Ghidra decompiler crashed; returned raw disassembly instead." })
+        val off = vaToOffset(elf, va)?.toInt()
+        if (off != null && off in bytes.indices) {
+            val windowLen = 4096.coerceAtMost(bytes.size - off)
+            val window = bytes.copyOfRange(off, off + windowLen)
+            val thumb = elf.architecture == "arm32" && (va and 1L) == 1L
+            val text = runCatching {
+                NativeEngine.active().disassemble(window, elf.architecture, va, thumb, 128)
+            }.getOrDefault("")
+            fallback.put("assembly", JSONArray(cleanDisasmLines(text, 128)))
+        }
+        return@guarded ok(fallback)
+    }
     if (payload.has("error")) return@guarded ok(payload)
     ok(enrichDecompilePayload(payload, bytes, elf, va, name, target))
 }

@@ -24,6 +24,10 @@ public final class DexCarver {
         public boolean repaired;
         public boolean headerOk;
         public String note = "";
+        /** 通过最小结构校验（头部/字符串表/类表非空且不是几十~几百字节的碎片）。 */
+        public boolean likelyValid;
+        /** valid | small_fragment | header_suspect —— 与“是否列出该片段”分开标注。 */
+        public String validity = "";
 
         public String prettySize() {
             if (size >= 1024 * 1024) return String.format(Locale.US, "%.2f MB", size / 1048576.0);
@@ -198,6 +202,12 @@ public final class DexCarver {
             d.repaired = salvaged;
             d.headerOk = !salvaged;
             if (salvaged) d.note = "header rebuilt";
+            // 结构有效性与“是否把它列出来”分开：内存里命中 dex 魔数的几十~几百字节
+            // 碎片（.bss 残留、误命中）不能被当成完整业务 DEX。
+            boolean sane = classDefsSize >= 1 && stringIdsSize >= 1 && fileSize >= 112;
+            boolean tiny = fileSize < 1024 || classDefsSize < 2;
+            d.likelyValid = sane && !tiny;
+            d.validity = d.likelyValid ? "valid" : (sane ? "small_fragment" : "header_suspect");
             sink.items.add(d);
 
             log.line("++ 提取 " + name + "  " + d.prettySize() + " · " + classDefsSize + " 个类 · "

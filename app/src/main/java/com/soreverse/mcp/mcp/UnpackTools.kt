@@ -602,6 +602,7 @@ object UnpackTools {
             .put("cdex", r.cdex)
             .put("scannedMb", r.scannedBytes / 1048576)
             .put("dexCount", r.dexes.size)
+            .put("validDexCount", r.dexes.count { it.likelyValid })
             .put("dexBytes", r.totalBytes())
             .put("durationMs", (r.finished - r.started).coerceAtLeast(0))
             .put("libs", JSONArray(r.libs))
@@ -624,4 +625,6 @@ object UnpackTools {
         .put("sha256", d.sha256)
         .put("source", d.source)
         .put("repaired", d.repaired)
+        .put("likelyValid", d.likelyValid)
+        .put("validity", d.validity)
 }

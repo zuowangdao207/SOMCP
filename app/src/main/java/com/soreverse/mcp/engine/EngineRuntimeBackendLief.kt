@@ -1106,7 +1106,13 @@ internal fun EngineRuntime.liefAddExportedFunction(workspaceId: String, editSess
             name
         )
     }
-    val verified = lief.parse(patched).dynSymbols.any { it.name == name && it.value == addr }
+    // 后置条件：LIEF 重建后新符号可能落在 .symtab 或 .dynsym 任一张表；且重建回读时
+    // 符号 value 在个别条目上会被规范化成 0（导出按名字挂在导出表上），所以只在回读
+    // value 非 0 时才比对地址，避免“符号已写入但 value==0”被误判为重建失败。
+    val rebuilt = lief.parse(patched)
+    val verified = (rebuilt.symbols + rebuilt.dynSymbols).any { sym ->
+        sym.name == name && (sym.value == 0L || sym.value == addr)
+    }
     if (!verified) {
         return@guarded err(
             "LIEF_POSTCONDITION_FAILED",

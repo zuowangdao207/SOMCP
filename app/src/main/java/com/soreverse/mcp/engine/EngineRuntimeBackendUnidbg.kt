@@ -672,23 +672,25 @@ internal fun EngineRuntime.unidbgDispatch(
                         "emulatorSessionId",
                         args.optString(0)
                     )
-            val addr =
-                parseHexLong(args.optString(1))
-                    ?: return@guarded err(
-                        "INVALID_ARGUMENT",
-                        "args[1] must be a hex address",
-                        "args",
-                        args
-                    )
-            wrapUnidbgResult(
-                (
-                    session.live?.let { unidbg.sessionBreakpointRemove(it, addr) }
-                        ?: JSONObject().put(
-                            "ok",
-                            false
-                        ).put("error", JSONObject().put("code", "LIVE_SESSION_REQUIRED"))
-                    ).put("emulatorSessionId", session.id)
-            )
+            // 同时接受断点 id（bp-<addrhex>-<n> / hookId / breakpointId）与十六进制地址：
+            // schema 暴露 hookId，旧实现只认地址，按 id 删除会被误判为非法十六进制。
+            val rawTarget = args.optString(1)
+            val isBreakpointId = rawTarget.startsWith("bp-") || rawTarget.startsWith("hook-")
+            val result = session.live?.let { live ->
+                if (isBreakpointId) {
+                    unidbg.sessionBreakpointRemoveById(live, rawTarget)
+                } else {
+                    val addr = parseHexLong(rawTarget)
+                        ?: return@guarded err(
+                            "INVALID_ARGUMENT",
+                            "args[1] must be a hex address or a breakpointId (bp-<addrhex>-<n>)",
+                            "args",
+                            args
+                        )
+                    unidbg.sessionBreakpointRemove(live, addr)
+                }
+            } ?: JSONObject().put("ok", false).put("error", JSONObject().put("code", "LIVE_SESSION_REQUIRED"))
+            wrapUnidbgResult(result.put("emulatorSessionId", session.id))
         }
 
         "session_single_step" -> {
@@ -1154,31 +1156,45 @@ private fun EngineRuntime.unidbgFrameworkMatrix(): JSONObject = JSONObject()
         )
     )
 
-private fun EngineRuntime.unidbgDebuggerPlan(op: String): JSONObject = JSONObject()
-    .put("op", op)
-    .put("available", false)
-    .put(
-        "reason",
-        "Persistent live emulator sessions are enabled for session_call/session_dump. This specific debugger operation still needs a typed MCP wrapper and guardrails before being exposed."
+private fun EngineRuntime.unidbgDebuggerPlan(op: String): JSONObject {
+    // 能力状态由后端实际可用性动态生成，不再硬编码 unavailable：断点/单步/trace/寄存器/
+    // 内存映射等操作在活会话上已经实现，旧计划却一律宣称“不可用”，与实际行为矛盾。
+    val backendAvailable = unidbg.available()
+    val operationsByOp = mapOf(
+        "debugger_plan" to listOf("session_breakpoint_add", "session_breakpoint_remove", "session_single_step", "session_debugger_status"),
+        "breakpoints_plan" to listOf("session_breakpoint_add", "session_breakpoint_remove", "session_debugger_status"),
+        "trace_plan" to listOf("session_trace_code", "session_hook_start", "session_hook_list", "session_hook_stop"),
+        "registers_plan" to listOf("session_registers", "session_call"),
+        "memory_map_plan" to listOf("session_dump", "session_memory_maps", "session_memory_write")
     )
-    .put(
-        "implementationPlan",
-        JSONArray(
-            listOf(
-                "Promote EmulatorSession from bytes-only state to live emulator/vm/module/backend holder",
-                "Add serialized single-thread access per emulator session",
-                "Expose modules/exports/memory maps/registers as typed read-only operations first",
-                "Add explicit breakpoint/trace operations with size/time guards",
-                "Keep arbitrary Java reflection blocked unless a sandboxed object-path dispatcher is implemented"
+    val operations = operationsByOp[op] ?: listOf("session_open", "session_call", "session_dump", "session_registers")
+    val reason = if (backendAvailable) {
+        "Backend native libraries are loaded; operations below act on a live Unidbg session opened via session_open."
+    } else {
+        unidbg.unavailableReason().ifBlank { "Unidbg native backend is not loaded for this ABI." }
+    }
+    return JSONObject()
+        .put("op", op)
+        .put("available", backendAvailable)
+        .put("reason", reason)
+        .put("operations", JSONArray(operations))
+        .put(
+            "implementationPlan",
+            JSONArray(
+                listOf(
+                    "Open a live session with session_open before debugger/trace operations",
+                    "Breakpoints and hooks are bound to that session's emulator id",
+                    "Single-step and trace carry size/time guards to avoid runaway emulation"
+                )
             )
         )
-    )
-    .put(
-        "safeAlternativesNow",
-        JSONArray(
-            listOf("session_call", "session_dump", "modules", "exports", "imports", "framework_matrix", "hook_template", "stub_template", "env_template")
+        .put(
+            "safeAlternativesNow",
+            JSONArray(
+                listOf("session_call", "session_dump", "session_modules", "session_exports", "session_imports", "framework_matrix")
+            )
         )
-    )
+}
 
 private fun EngineRuntime.unidbgStubTemplate(className: String, methodName: String): JSONObject = JSONObject()
     .put("type", "java-class-stub")

@@ -78,6 +78,19 @@ internal object ImportAttribution {
 
     private fun dynFirst(elf: ElfFile, tag: Long): Long? = elf.dynamicEntries.firstOrNull { it.tag == tag }?.value
 
+    /**
+     * 版本表缺失/未覆盖该符号时的保守前缀推断：只对 Bionic 里归属明确、命名强约定的
+     * 符号给候选库（日志 → liblog，动态加载 → libdl）；其余交回 NULL，不臆造归属。
+     */
+    private fun inferLibrary(name: String, needed: List<String>): String? {
+        if (name.startsWith("__android_log")) return "liblog.so"
+        if (name == "dlopen" || name == "dlsym" || name == "dlclose" || name == "dlerror" ||
+            name == "dladdr" || name.startsWith("dl_iterate_phdr")
+        ) return "libdl.so"
+        if (name.startsWith("android_") && needed.any { it == "libandroid.so" }) return "libandroid.so"
+        return null
+    }
+
     private fun readCString(data: ByteArray, offset: Long): String? {
         if (offset < 0 || offset >= data.size) return null
         var end = offset.toInt()
@@ -209,15 +222,18 @@ internal object ImportAttribution {
                 if (target == null) unresolved.put(sym.name)
                 else libraries.getOrPut(target) { JSONArray() }.put(sym.name)
             } else {
-                // 启发式只给 DT_NEEDED 候选集，不再把 needed[0] 当成唯一归属库。
+                // 启发式只给 DT_NEEDED 候选集，不再把 needed[0] 当成唯一归属库；
+                // 命名强约定的符号（log/dl）给前缀推断库，其余保持 NULL。
+                val inferred = inferLibrary(sym.name, needed)
                 val record = JSONObject()
                     .put("symbol", sym.name)
-                    .put("library", JSONObject.NULL)
-                    .put("evidence", "needed_heuristic")
+                    .put("library", inferred ?: JSONObject.NULL)
+                    .put("evidence", if (inferred != null) "symbol_prefix_inference" else "needed_heuristic")
                     .put("versionIndex", versionIndex ?: JSONObject.NULL)
                     .put("versionLibraries", JSONArray(needed))
                 items.put(record)
-                unresolved.put(sym.name)
+                if (inferred != null) libraries.getOrPut(inferred) { JSONArray() }.put(sym.name)
+                else unresolved.put(sym.name)
             }
         }
 

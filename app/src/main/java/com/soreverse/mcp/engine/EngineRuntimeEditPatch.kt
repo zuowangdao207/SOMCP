@@ -553,7 +553,25 @@ internal fun EngineRuntime.editSymbol(workspaceId: String, editSessionId: String
                         ?: edit.optNonBlankText("name")
                         ?: edit.optNonBlankText("from")
                     val source = editFrom ?: name
-                    val newName = edit.optNonBlankText("newName") ?: source
+                    val newName = edit.optNonBlankText("newName")
+                        ?: edit.optNonBlankText("newSymbolName")
+                    // 快捷参数缺旧名/新名时直接拒绝，不能把空名补零后当成可执行预览。
+                    if (source.isBlank()) {
+                        return@withSession err(
+                            "INVALID_ARGUMENT",
+                            "rename requires the old symbol name (locator or edits[].oldName/name/from)",
+                            "locator",
+                            locator
+                        )
+                    }
+                    if (newName == null || newName.isBlank()) {
+                        return@withSession err(
+                            "INVALID_ARGUMENT",
+                            "rename requires edits[].newName",
+                            "edits",
+                            edits
+                        )
+                    }
                     if (newName.length >
                         source.length
                     ) {

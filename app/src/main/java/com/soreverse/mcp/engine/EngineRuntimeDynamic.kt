@@ -195,7 +195,12 @@ internal fun EngineRuntime.dynamicDispatch(
             val target = fridaTargetFromArgs(params)
             val moduleName = params.str("moduleName", "libtarget.so")
             val mode = params.str("mode", "attach")
-            val targetIdentifier = params.str("targetIdentifier", "com.example.target")
+            // 目标进程标识兼容多种字段名：客户端可能传 packageName / processName /
+            // fridaTarget / target / targetIdentifier。旧实现只认 targetIdentifier，
+            // 其余别名一律回落到硬编码占位 com.example.target，导致永远找不到目标进程。
+            val targetIdentifier = listOf(
+                "targetIdentifier", "packageName", "processName", "fridaTarget", "target", "pid"
+            ).firstNotNullOfOrNull { params.optNonBlankText(it) } ?: "com.example.target"
             val script = params.str("script").ifBlank { frida.defaultAgentHtml(moduleName, params.bool("retaddr", false)) }
             val session = frida.createSession(target, mode, targetIdentifier, script)
             ok(
@@ -419,7 +424,9 @@ private fun EngineRuntime.dynamicAnalyze(workspaceId: String, editSessionId: Str
             }
             val moduleName = params.str("moduleName", touchWorkspace(workspaceId)?.source?.name ?: "target.so")
             val mode = params.str("fridaMode", "attach")
-            val processTarget = params.str("fridaTarget", params.str("processName"))
+            val processTarget = listOf("fridaTarget", "processName", "packageName", "targetIdentifier", "target")
+                .firstNotNullOfOrNull { params.optNonBlankText(it) }
+                .orEmpty()
             if (processTarget.isBlank()) {
                 return@guarded err(
                     "INVALID_ARGUMENT",
