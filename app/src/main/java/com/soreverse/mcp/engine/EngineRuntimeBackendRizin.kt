@@ -306,7 +306,7 @@ internal fun EngineRuntime.rzXrefs(workspaceId: String, editSessionId: String, l
 
 private fun EngineRuntime.setOfNotNull(vararg values: Long?): Set<Long> = values.filterNotNull().toSet()
 
-private fun EngineRuntime.aarch64ComputedXrefs(bytes: ByteArray, elf: ElfFile, targets: Set<Long>): List<JSONObject> {
+internal fun EngineRuntime.aarch64ComputedXrefs(bytes: ByteArray, elf: ElfFile, targets: Set<Long>): List<JSONObject> {
     if (targets.isEmpty()) return emptyList()
     val found = ArrayList<JSONObject>()
     elf.sections.filter { it.flags and 0x4L != 0L && it.size >= 8 }.forEach { section ->

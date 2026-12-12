@@ -53,6 +53,8 @@ internal fun EngineRuntime.build(
     val workDirCopy = workDirCopyResult(requestedWorkDirCopy) {
         writeCopyToWorkDirectory(out.nameWithoutExtension + ".so", bytes)
     }
+    val workDirConfigured = workDirUri != null
+    val degraded = requestedWorkDirCopy && !workDirCopy.optBoolean("ok")
     ok(
         JSONObject()
             .put("outputPath", out.absolutePath)
@@ -60,14 +62,19 @@ internal fun EngineRuntime.build(
             .put("workDirCopyPath", workDirCopy.opt("path") ?: JSONObject.NULL)
             .put("workDirCopy", workDirCopy)
             .put("writeToWorkDir", requestedWorkDirCopy)
+            .put("workDirConfigured", workDirConfigured)
+            .put("degraded", degraded)
             .put(
                 "warnings",
-                if (requestedWorkDirCopy &&
-                    !workDirCopy.optBoolean("ok")
-                ) {
-                    JSONArray().put("workDirCopy failed: ${workDirCopy.optString("message")}")
-                } else {
-                    JSONArray()
+                when {
+                    degraded -> JSONArray().put(
+                        if (!workDirConfigured) {
+                            "work directory not configured; output stays in the app sandbox. Pick a work directory in settings, then rebuild."
+                        } else {
+                            "workDirCopy failed: ${workDirCopy.optString("message")}"
+                        }
+                    )
+                    else -> JSONArray()
                 }
             )
             .put("conflictStrategy", strategy)
@@ -151,6 +158,7 @@ internal fun EngineRuntime.buildMany(
         val workDirCopy = workDirCopyResult(useWorkDir) {
             writeCopyToWorkDirectory(out.nameWithoutExtension + ".so", bytes)
         }
+        val degradedEntry = useWorkDir && !workDirCopy.optBoolean("ok")
         results.put(
             JSONObject()
                 .put("index", i)
@@ -160,14 +168,19 @@ internal fun EngineRuntime.buildMany(
                 .put("workDirCopyPath", workDirCopy.opt("path") ?: JSONObject.NULL)
                 .put("workDirCopy", workDirCopy)
                 .put("writeToWorkDir", useWorkDir)
+                .put("workDirConfigured", workDirUri != null)
+                .put("degraded", degradedEntry)
                 .put(
                     "warnings",
-                    if (useWorkDir &&
-                        !workDirCopy.optBoolean("ok")
-                    ) {
-                        JSONArray().put("workDirCopy failed: ${workDirCopy.optString("message")}")
-                    } else {
-                        JSONArray()
+                    when {
+                        degradedEntry -> JSONArray().put(
+                            if (workDirUri == null) {
+                                "work directory not configured; output stays in the app sandbox."
+                            } else {
+                                "workDirCopy failed: ${workDirCopy.optString("message")}"
+                            }
+                        )
+                        else -> JSONArray()
                     }
                 )
                 .put("size", out.length())

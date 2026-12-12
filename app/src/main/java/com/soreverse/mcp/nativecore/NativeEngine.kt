@@ -4,6 +4,10 @@ import android.content.Context
 import com.soreverse.mcp.core.AppLog
 import com.soreverse.mcp.core.ShellAssets
 import java.io.File
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
  * Abstraction over the native disassembly / assembly / analysis backend.
@@ -222,6 +226,15 @@ object RizinNativeEngine : NativeEngine {
     // every rz* method, not just the one that happened to crash.
     private val nativeLock = java.util.concurrent.locks.ReentrantLock()
 
+    // Decompiler hang containment: pdg/pdd inside libcore_ghidra.so can loop on a bad
+    // function with no native timeout. Run it on a dedicated thread with a hard deadline;
+    // after one timeout the decompiler is circuit-broken so later calls fail fast instead
+    // of queueing behind a stuck JNI thread.
+    private val decompileExecutor = Executors.newSingleThreadExecutor()
+    @Volatile
+    private var decompileOpen = true
+    private const val DECOMPILE_TIMEOUT_MS = 20_000L
+
     private inline fun <T> serial(block: () -> T): T {
         nativeLock.lock()
         try {
@@ -312,11 +325,27 @@ object RizinNativeEngine : NativeEngine {
 
     override fun decompile(bytes: ByteArray, arch: String, funcVa: Long): String {
         if (!available()) return "{\"error\":\"unavailable\"}"
-        return serial {
-            runCatching { rzDecompile(bytes, arch, funcVa) }
-                .onSuccess { AppLog.i("RizinNativeEngine: rzDecompile returned ${it.take(160)}") }
-                .onFailure { AppLog.e("RizinNativeEngine: rzDecompile failed", it) }
-                .getOrDefault("{\"error\":\"failed\"}")
+        if (!decompileOpen) {
+            return "{\"error\":\"DECOMPILER_TIMEOUT\",\"message\":\"decompiler circuit-broken after a hang; use read_disasm without pseudocode\"}"
+        }
+        val future = decompileExecutor.submit(Callable {
+            serial {
+                runCatching { rzDecompile(bytes, arch, funcVa) }
+                    .onSuccess { AppLog.i("RizinNativeEngine: rzDecompile returned ${it.take(160)}") }
+                    .onFailure { AppLog.e("RizinNativeEngine: rzDecompile failed", it) }
+                    .getOrDefault("{\"error\":\"failed\"}")
+            }
+        })
+        return try {
+            future.get(DECOMPILE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        } catch (e: TimeoutException) {
+            decompileOpen = false
+            future.cancel(true)
+            AppLog.e("RizinNativeEngine: rzDecompile timed out after ${DECOMPILE_TIMEOUT_MS}ms; circuit open", e)
+            "{\"error\":\"DECOMPILER_TIMEOUT\",\"message\":\"decompiler did not finish within ${DECOMPILE_TIMEOUT_MS}ms; circuit-broken for this session\",\"backend\":\"rizin-ghidra\"}"
+        } catch (e: Exception) {
+            AppLog.e("RizinNativeEngine: rzDecompile call failed", e)
+            "{\"error\":\"failed\"}"
         }
     }
 }

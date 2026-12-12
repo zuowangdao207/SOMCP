@@ -67,14 +67,23 @@ object UnpackTools {
 
         override fun handle(ctx: ToolContext, args: JSONObject): JSONObject {
             val pkg = args.str("package").trim()
-            if (pkg.isEmpty()) return err("PACKAGE_REQUIRED", "package is required", "package")
-            if (!DexText.isPackage(pkg)) {
+            val apkPathArg = args.str("apkPath").trim()
+            if (pkg.isEmpty() && apkPathArg.isEmpty()) {
+                return err("PACKAGE_REQUIRED", "either package or apkPath is required", "package")
+            }
+            if (pkg.isNotEmpty() && !DexText.isPackage(pkg)) {
                 return err("INVALID_PACKAGE", "package must be a plain Android package name", "package", pkg)
             }
             val env = envOf(ctx)
-            val apkPath = args.str("apkPath").ifBlank { Shell.pmPath(pkg) }
+            // package 优先反查安装路径；未给 package 时直接用传入的 apkPath 走文件扫描。
+            val apkPath = apkPathArg.ifBlank { if (pkg.isNotEmpty()) Shell.pmPath(pkg) else "" }
             val r = PackerDetector.detect(env, pkg, apkPath)
-            return ok(JSONObject().put("package", pkg).put("apkPath", apkPath).put("packer", packerJson(r)))
+            return ok(
+                JSONObject()
+                    .put("package", pkg.ifBlank { JSONObject.NULL })
+                    .put("apkPath", apkPath)
+                    .put("packer", packerJson(r))
+            )
         }
     }
 

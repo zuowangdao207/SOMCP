@@ -915,6 +915,20 @@ internal fun EngineRuntime.xrefString(workspaceId: String, editSessionId: String
 
     val refs = JSONArray()
     val bytes = dataFor(workspaceId, editSessionId)
+    val seenFrom = HashSet<Long>()
+    fun addRef(address: Long, type: String, confidence: String, evidence: String) {
+        if (address == 0L || address in seenFrom) return
+        if (refs.length() >= limit) return
+        seenFrom += address
+        refs.put(
+            JSONObject()
+                .put("type", type)
+                .put("address", hex(address))
+                .put("confidence", confidence)
+                .put("evidence", evidence)
+        )
+    }
+    // 1) 老式字面量扫描：文件里出现目标 VA 的小端 4 字节立即数。
     val pattern =
         byteArrayOf(
             (targetVa and 0xff).toByte(),
@@ -925,14 +939,40 @@ internal fun EngineRuntime.xrefString(workspaceId: String, editSessionId: String
     var i = 0
     while (i <= bytes.size - pattern.size && refs.length() < limit) {
         if (pattern.indices.all { bytes[i + it] == pattern[it] }) {
-            refs.put(
-                JSONObject()
-                    .put("type", "literal_address")
-                    .put("address", hex(i.toLong()))
-                    .put("confidence", "medium")
-            )
+            addRef(i.toLong(), "literal_address", "medium", "raw file bytes hold the target VA")
         }
         i++
+    }
+    // 2) Rizin 原生 axt：能解析 GOT/重定位以及它分析出来的代码引用。
+    if (NativeEngine.active().available()) {
+        runCatching { NativeEngine.active().xrefs(bytes, elf.architecture, targetVa, "to") }
+            .getOrNull()
+            ?.let { runCatching { JSONObject(it) }.getOrNull() }
+            ?.optJSONArray("xrefs")
+            ?.let { xs ->
+                for (k in 0 until xs.length()) {
+                    val x = xs.getJSONObject(k)
+                    val from = x.optLong("from", x.optLong("address", 0L))
+                    addRef(
+                        from,
+                        x.optString("sourceType", x.optString("type", "code")),
+                        "high",
+                        x.optString("evidence", "Rizin axt references the string VA")
+                    )
+                }
+            }
+    }
+    // 3) AArch64 ADRP+ADD/LDR 计算对：字符串通常由页基址+页内偏移引用，
+    //    不存在完整字面地址，前两步会漏，这里按指令对直接解析。
+    if (elf.architecture == "arm64") {
+        aarch64ComputedXrefs(bytes, elf, setOf(targetVa)).forEach { x ->
+            addRef(
+                x.optLong("from", 0L),
+                x.optString("sourceType", "computed"),
+                "high",
+                x.optString("evidence", "ADRP+ADD/LDR resolves to the string VA")
+            )
+        }
     }
     ok(
         JSONObject()
@@ -941,6 +981,7 @@ internal fun EngineRuntime.xrefString(workspaceId: String, editSessionId: String
             .put("resolvedVa", hex(targetVa))
             .put("addressAxis", axis)
             .put("references", refs)
+            .put("referenceCount", refs.length())
             .put("pagination", pagination(false, null, refs.length(), limit, refs.length()))
     )
 }
@@ -1786,13 +1827,20 @@ internal fun EngineRuntime.disasmPagination(hasMore: Boolean, cursor: String?, i
         .put("instructionCount", instructionCount)
         .put("bytesReturned", bytesReturned)
         .put("hasMoreInstructions", hasMore)
+        // 指令轴：返回条数与分页上限都是指令数。
         .put("returnedCount", instructionCount)
+        .put("instructionLimit", limit)
         .put("limitMax", limit)
-        .put("totalAvailableCount", totalBytes)
+        // 字节轴：可用总量与本次返回都是字节数，不再用 Count 命名字节量，避免单位混用。
         .put("totalAvailableBytes", totalBytes)
+        .put("bytesWindow", totalBytes)
         .put(
             "units",
-            JSONObject().put("returnedCount", "instructions").put("totalAvailableCount", "bytes")
+            JSONObject()
+                .put("returnedCount", "instructions")
+                .put("instructionLimit", "instructions")
+                .put("bytesReturned", "bytes")
+                .put("totalAvailableBytes", "bytes")
         )
 
 internal fun EngineRuntime.inferReturnType(bytes: ByteArray, elf: ElfFile, startVa: Long, size: Int): JSONObject {
